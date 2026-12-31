@@ -1,5 +1,5 @@
 // A tiny music box. Nothing is loaded and nothing plays until the first touch.
-let ctx, out, pulse;
+let ctx, out, pulse, tune;
 const saved = () => { try { return localStorage.getItem('sound') !== 'off'; } catch { return true; } };
 const note = n => 440 * 2 ** ((n - 69) / 12);
 const SCALE = [72, 74, 76, 79, 81, 84, 86, 88];      // C major pentatonic: any order sounds kind
@@ -44,6 +44,24 @@ export const sound = {
   beat(on) {
     clearInterval(pulse); if (!on || !ready()) return;
     const once = () => { if (ready()) { thump(0, 0.9); thump(0.2, 0.55); } }; once(); pulse = setInterval(once, 1208);
+  },
+  /** Slow, sparse and never the same twice. */
+  music(on) {
+    clearInterval(tune); if (!on) return;
+    let bar = 0; const chords = [[48, 55, 64], [45, 52, 60], [41, 48, 57], [43, 50, 59]];
+    const play = () => {
+      if (document.hidden || !ready()) return;
+      const c = chords[bar++ % 4]; c.forEach((n, i) => chime(n + 12, i * 0.5, 0.16, 4));
+      for (let i = 0; i < 2; i++) if (Math.random() < 0.75) chime(SCALE[Math.floor(Math.random() * 6)], 0.8 + i * 1.3 + Math.random() * 0.2, 0.15, 3);
+    };
+    play(); tune = setInterval(play, 3800);
+  },
+  turn() {
+    if (!ready()) return;
+    const n = ctx.createBufferSource(), b = ctx.createBuffer(1, ctx.sampleRate * 0.7, ctx.sampleRate), d = b.getChannelData(0), f = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime;
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / d.length) ** 2;
+    n.buffer = b; f.type = 'bandpass'; f.Q.value = 0.7; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(3400, t + 0.6); g.gain.value = 0.5;
+    n.connect(f).connect(g).connect(out); n.start();
   },
   toggle() {
     sound.on = !sound.on; if (!sound.on) clearInterval(pulse);

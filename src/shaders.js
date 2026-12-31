@@ -18,7 +18,7 @@ void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); vUv=p; gl_Position=v
 export const CELL_FS = `#version 300 es
 precision highp float; precision highp int;
 uniform sampler2D uPhoto,uMaps,uShapes,uWords;
-uniform vec2 uGrid; uniform float uAspect,uTime,uBlush,uDark,uCheekSize,uLampPower,uEyeCount,uGlyphs,uWordLen,uWave,uMotion;
+uniform vec2 uGrid; uniform float uAspect,uTime,uBlush,uDark,uPage,uCheekSize,uLampPower,uEyeCount,uGlyphs,uWordLen,uWave,uMotion;
 uniform vec4 uEyeA[2];   // centre xy, half width, half height (y and h in width units)
 uniform vec4 uEyeB[2];   // cos, sin of tilt, iris xy
 uniform vec2 uGaze,uLids; uniform vec4 uCheeks; uniform vec3 uLamp; uniform int uLook;
@@ -58,6 +58,10 @@ void main(){
   vec2 cell=floor(gl_FragCoord.xy), uv=(cell+.5)/uGrid, st=1./uGrid;
   vec4 maps=texture(uMaps,uv);
   float feather=smoothstep(1.,.70,uv.y)*smoothstep(0.,.03,uv.x)*smoothstep(1.,.97,uv.x);
+  if(uPage>.5){                                       // a page of the book: torn paper edges
+    vec2 q=min(uv,1.-uv)*vec2(uAspect,1.);
+    feather=smoothstep(.0,.008,min(q.x,q.y)-noise(uv*vec2(42.*uAspect,42.))*.012-noise(uv*8.)*.012);
+  }
   float alpha=smoothstep(.55,.9,maps.r)*feather;
   if(alpha<.02){ oInk=vec4(0); oShape=vec4(0,maps.g,0,0); return; }
 
@@ -76,6 +80,7 @@ void main(){
   float ambient = uLook==1 ? .10 : uLook==2 ? .92 : .60;
   float gain    = uLook==1 ? 2.3 : uLook==2 ? .25 : .62;
   vec3 lampCol  = uLook==1 ? vec3(1.,.74,.42) : vec3(1.,.95,.88);
+  if(uPage>.5){ ambient=.92; gain=.4; spec*=.3; }
   if(uLook==4) lampCol=vec3(1.,.82,.86);
   ambient*=1.-.94*uDark; gain*=1.+.5*uDark;          // lights out: only the lamp is left
   vec3 light=vec3(ambient)+lampCol*lit*gain;
@@ -139,16 +144,16 @@ void main(){
 export const GLYPH_VS = `#version 300 es
 precision highp float; precision highp int;
 uniform sampler2D uInk,uShape,uSparks; uniform mat4 uView;
-uniform vec2 uGrid,uAtlas; uniform float uAspect,uTime,uIntro,uGlyphs,uMotion,uRelief,uDust,uHeart; uniform int uLook;
-uniform vec3 uRipple[4]; uniform vec2 uFace,uCentre;
-out vec2 vUv; out vec4 vInk; out float vFill;
+uniform vec2 uGrid,uAtlas; uniform float uAspect,uTime,uIntro,uGlyphs,uMotion,uRelief,uDust,uHeart,uPage,uTurn,uReal; uniform int uLook;
+uniform vec3 uRipple[4]; uniform vec2 uFace,uCentre,uLampAt; uniform int uWeather;
+out vec2 vUv,vPhoto; out vec4 vInk; out float vFill; out vec2 vReal;
 ${NOISE}
 void main(){
   vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1);
   int cols=int(uGrid.x), total=cols*int(uGrid.y), id=gl_InstanceID;
-  vec2 size=vec2(uAspect,1.)/uGrid; vec3 p; vec4 ink; float alpha,glyph,scale=1.,spin=0.;
+  vec2 size=vec2(uAspect,1.)/uGrid; vec3 p; vec4 ink; float alpha,glyph,scale=1.,spin=0.,squash=1.;
   float r1=rnd(id,1u),r2=rnd(id,2u),r3=rnd(id,3u);
-  vFill=0.;
+  vFill=0.; vReal=vec2(0,1); vPhoto=vec2(0);
   if(id<total){
     ivec2 c=ivec2(id%cols,id/cols);
     vec4 shape=texelFetch(uShape,c,0);
@@ -157,7 +162,7 @@ void main(){
     vec2 uv=(vec2(c)+.5)/uGrid;
     p=vec3((uv.x-.5)*uAspect,.5-uv.y,(shape.g-.5)*uRelief);
     // breathing lifts the chest, barely moves the head
-    float chest=smoothstep(uFace.y+.12,uFace.y+.45,uv.y), breath=sin(uTime*1.25);
+    float chest=smoothstep(uFace.y+.12,uFace.y+.45,uv.y)*(1.-uPage), breath=sin(uTime*1.25);
     p.y+=breath*.0045*chest*uMotion; p.z+=breath*.012*chest*uMotion;
     p.xy+=vec2(sin(uTime*.5),cos(uTime*.4))*.0022*(1.-chest)*uMotion;
     // wind: long slow gusts with finer strands riding on them
@@ -200,6 +205,19 @@ void main(){
       ink.rgb=mix(ink.rgb,uLook==2?red*.8:red,g); alpha=mix(alpha,1.,g); vFill*=1.-g;
       scale*=mix(1.,1.7,g); spin+=lift*(r2-.5)*5.+g*(r1-.5)*.7;
     }
+    if(uPage>.5){
+      // the real photo spreads out from her face, and always shows under the lamp
+      vec2 at=vec2(uv.x*uAspect,uv.y); vPhoto=uv+(corner-.5)*vec2(1.06,-1.06)/uGrid;
+      float real=smoothstep(0.,.3,uReal*1.8-distance(at,vec2(uFace.x*uAspect,uFace.y))+(r1-.5)*.12*(1.-uReal));
+      real=max(real,smoothstep(.20,.12,distance(at,uLampAt)+(r1-.5)*.05)*(1.-step(.001,uTurn)));
+      vReal.x=real; p.z*=(1.-.8*real)*.5; scale*=1.+.06*real; vFill*=1.2;
+    }
+    if(uTurn>0.){
+      // the sheet lifts at its free edge, curls over the spine and is gone
+      float q=(p.x+uAspect*.5)/uAspect, th=3.14159*smoothstep(0.,1.,uTurn*1.45-.45*(1.-q)), X=q*uAspect, z=p.z;
+      p.x=-uAspect*.5+cos(th)*X-sin(th)*z; p.z=sin(th)*X*.6+cos(th)*z;
+      squash=cos(th); vReal.y=.45+.55*abs(squash); alpha*=1.-smoothstep(.55,.95,uTurn);
+    }
   } else if(id>=total+int(uDust)){
     // sparks: hearts, flowers and stars placed from JavaScript
     int j=id-total-int(uDust);
@@ -223,8 +241,20 @@ void main(){
       ink.rgb=mix(vec3(.95,.30,.48),vec3(1.,.72,.74),r1); scale*=1.25;
     }
     size=vec2(.0075,.0125);
+    if(uWeather>0){
+      float speed=.0, side=0.; vec3 c=vec3(1);
+      if(uWeather==1){ speed=.05; side=.05; glyph=r3<.5?10.:14.; c=vec3(.86,.93,1.); alpha*=1.7; }                                     // snow
+      if(uWeather==2){ speed=.75; glyph=92.; c=vec3(.62,.74,.88); size=vec2(.006,.022); alpha*=.9; }                                    // rain
+      if(uWeather==3){ speed=.03; side=.07; glyph=uGlyphs+1.; c=mix(vec3(1.,.72,.25),vec3(1.,.50,.45),r1); alpha*=1.5; }                // petals
+      if(uWeather==4){ speed=-.03; side=.03; glyph=uGlyphs; c=mix(vec3(1.,.30,.45),vec3(1.,.70,.66),r1); alpha*=1.3; }                  // hearts
+      if(uWeather==5){ glyph=uGlyphs+2.; c=vec3(1.,.93,.75); alpha*=2.*pow(.5+.5*sin(uTime*(1.+r3*2.)*uMotion+f),4.); }                 // sparkles
+      if(uWeather==6){ speed=.01; glyph=3.; float w=floor(r3*5.); c=w<1.?vec3(.35,.5,1.):w<2.?vec3(.95):w<3.?vec3(1.,.3,.28):w<4.?vec3(.3,.8,.45):vec3(1.,.82,.25); alpha*=1.4; } // flags
+      p.y=(fract(r2-uTime*speed*(.6+r3*.8)*uMotion)-.5)*1.9; p.x=(r1-.5)*3.4+sin(uTime*.7+f)*side*uMotion;
+      if(uWeather==6) p.x=(fract(r1+uTime*.03*(.5+r3)*uMotion)-.5)*3.4;
+      alpha=min(alpha*1.5,.85); spin=uWeather==2?.08:sin(uTime*.6*uMotion+f)*.7; ink.rgb=c;
+    }
   }
-  vec2 q=(corner-.5)*size*scale; float cs=cos(spin),sn=sin(spin);
+  vec2 q=(corner-.5)*size*scale*vec2(squash,1.); float cs=cos(spin),sn=sin(spin);
   p.xy+=vec2(q.x*cs-q.y*sn,q.x*sn+q.y*cs);
   gl_Position=uView*vec4(p,1.);
   vec2 a=vec2(mod(glyph,uAtlas.x),floor(glyph/uAtlas.x));
@@ -234,8 +264,9 @@ void main(){
 
 export const GLYPH_FS = `#version 300 es
 precision highp float;
-uniform sampler2D uAtlasTex; in vec2 vUv; in vec4 vInk; in float vFill; out vec4 o;
-void main(){ float a=max(smoothstep(.12,.72,texture(uAtlasTex,vUv,-.6).r),vFill)*vInk.a; o=vec4(vInk.rgb*a,a); }`;
+uniform sampler2D uAtlasTex,uPhoto; in vec2 vUv,vPhoto; in vec4 vInk; in float vFill; in vec2 vReal; out vec4 o;
+void main(){ float a=max(smoothstep(.12,.72,texture(uAtlasTex,vUv,-.6).r),vFill);
+  a=mix(a,1.,vReal.x)*vInk.a; o=vec4(mix(vInk.rgb,texture(uPhoto,vPhoto).rgb,vReal.x)*vReal.y*a,a); }`;
 
 export const BLUR_FS = `#version 300 es
 precision highp float; uniform sampler2D uTex; uniform vec2 uStep; in vec2 vUv; out vec4 o;
@@ -244,19 +275,21 @@ void main(){ o=texture(uTex,vUv)*.227;
   o+=(texture(uTex,vUv+uStep*3.231)+texture(uTex,vUv-uStep*3.231))*.0703; }`;
 
 export const FINISH_FS = `#version 300 es
-precision highp float; uniform sampler2D uTex,uGlow; uniform float uTime; uniform int uLook; uniform vec2 uLampScreen;
+precision highp float; uniform sampler2D uTex,uGlow; uniform float uTime,uPage; uniform int uLook; uniform vec2 uLampScreen; uniform vec3 uTint;
 in vec2 vUv; out vec4 o;
 ${NOISE}
 void main(){
   vec4 c=texture(uTex,vUv),g=texture(uGlow,vUv); vec2 d=vUv-.5; float vig=smoothstep(.95,.25,length(d));
   vec3 bg; float grain=hash2(gl_FragCoord.xy+fract(uTime)*61.)-.5;
-  if(uLook==2){ bg=mix(vec3(.86,.82,.75),vec3(.945,.92,.87),vig); o=vec4(bg*(1.-c.a)+c.rgb+grain*.02,1); return; }
+  if(uLook==2 && uPage<.5){ bg=mix(vec3(.86,.82,.75),vec3(.945,.92,.87),vig); o=vec4(bg*(1.-c.a)+c.rgb+grain*.02,1); return; }
   vec3 left=vec3(.018,.075,.085),right=vec3(.085,.055,.03);
   if(uLook==1){ left=vec3(.03,.014,.008); right=left; } if(uLook==3){ left=vec3(.015,.018,.07); right=vec3(.05,.015,.06); }
   if(uLook==4){ left=vec3(.105,.026,.062); right=vec3(.075,.018,.052); }
+  left=mix(left,uTint*.16,uPage); right=mix(right,uTint*.34,uPage);
   bg=mix(left,right,smoothstep(.1,.9,vUv.x))*(.35+.65*vig);
   float lamp=exp(-12.*dot(vUv-uLampScreen,vUv-uLampScreen)); bg+=lamp*(uLook==1?vec3(.09,.045,.015):vec3(.02,.018,.015));
   vec3 x=bg*(1.-c.a)+c.rgb*1.1+g.rgb*.32;
   float m=max(x.r,max(x.g,x.b)); x*=(1.-exp(-m*1.55))/max(m,.001);  // roll off brightness, keep the hue
-  o=vec4(x*mix(.72,1.,vig)+grain*.022,1);
+  x=mix(x,bg*(1.-c.a)+c.rgb+g.rgb*.05*(1.-c.a),uPage);              // photos keep their own colours
+  o=vec4(x*mix(mix(.72,1.,vig),1.,uPage*c.a)+grain*.022,1);
 }`;

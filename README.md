@@ -12,11 +12,32 @@ your cursor, and rewrites itself in whatever you type.
 | Move the cursor | You're holding a lamp. Light falls across the real shape of the face, and the eyes follow |
 | Type anything | The portrait is rewritten in your words, in any language |
 | Drag | Turn it in 3D |
-| Click | Characters scatter in a ring and settle |
+| Click | Characters scatter in a ring and settle. The face has its own reactions |
 | Scroll or pinch | Move closer |
-| Colour, Candle, Ink, Depth | Four ways to see it |
+| Colour, Candle, Ink, Depth, Rose | Five ways to see it |
 | Copy link | Shares the portrait with your words in it. They live in the link, not on a server |
 | Copy as text | The current frame as real, pasteable text |
+
+## Games and gifts
+
+- **Touch the portrait.** Tap the nose for a wink, a cheek for a blush, the hair for flowers. Press and hold, and
+  every character gathers into a beating heart.
+- **Find the seven hearts.** The lights go out and your cursor is the only lamp. Each heart holds a note; some are shy.
+- **Write a card.** Your letter and notes become a link. It opens as an envelope, then the game, then the letter.
+  Nothing is stored anywhere: the whole card is inside the link, so anyone who has the link can read it.
+
+### A private book of photos
+
+`tools/gift.py` turns a folder of photos into a book of 3D pages that can be published safely in a public repo.
+Every file is encrypted (AES-GCM) and the key exists only in the link it prints, after the `#`, which browsers
+never send to a server.
+
+1. Put photos in `gift/photos/` and words in `gift/words.toml`. The `gift/` folder is never committed.
+2. Run `uv run tools/gift.py`.
+3. Commit `assets/gift/` and send the link.
+
+The link is the lock and the key: anyone who has it can open the gift, and files already published can't be
+locked again. Keep `gift/key.txt` private.
 
 ## Run it
 
@@ -58,4 +79,4 @@ where WebGL2 isn't available.
 ## Credits
 
 Inspired by [animated-ASCII-portrait](https://github.com/aiwithaarzoo/animated-ASCII-portrait); the code here is
-written from scratch. Set in [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License).
+written from scratch. Set in [JetBrains Mono](https://www.jetbrains.com/lp/mono/) and [Kalam](https://fonts.google.com/specimen/Kalam) (SIL Open Font License).

@@ -1,6 +1,7 @@
 import { createPortrait, LOOKS } from './engine.js';
 import { sound } from './sound.js';
-import { createGame } from './play.js';
+import { createGame, NOTES } from './play.js';
+import { tell, openGift, readCard, setUpCards, swipe, developed } from './story.js';
 
 const $ = s => document.querySelector(s);
 const canvas = $('#stage'), words = $('#words'), hint = $('#hint'), status = $('#status');
@@ -19,7 +20,7 @@ try {
   const picture = $('#fallback'); picture.src = 'assets/preview.jpg'; picture.hidden = false;
 }
 
-function start(portrait) {
+async function start(portrait) {
   window.portrait = portrait;                       // for the curious, in the console
   // ---- words and look live in the link, never on a server ----
   const params = new URLSearchParams(location.hash.slice(1));
@@ -27,6 +28,7 @@ function start(portrait) {
     const p = new URLSearchParams(), look = document.body.dataset.look;
     if (words.value.trim()) p.set('say', words.value.trim());
     if (look !== LOOKS[0]) p.set('look', look);
+    for (const k of ['card', 'for']) if (params.get(k)) return;         // never write over a gift link
     history.replaceState(null, '', p.size ? '#' + p : location.pathname + location.search);
   };
   const setLook = name => {
@@ -47,31 +49,48 @@ function start(portrait) {
     const result = await play(); if (result) say(`All seven in ${result.time}. ${result.record ? 'Your best yet.' : `Your best is ${result.best}.`}`);
   });
 
+  // ---- a gift or a card in the link ----
+  const card = params.get('card'), key = params.get('for');
+  const quietSound = () => { const on = sound.toggle(); for (const b of ['#sound', '#hush']) $(b).setAttribute('aria-pressed', on); };
+  addEventListener('hashchange', () => location.reload());
+  setUpCards(say, NOTES);
+  if (card || key) {
+    portrait.hold(true); document.body.dataset.scene = 'sealed';
+    try {
+      const data = key ? await openGift(key) : readCard(card);
+      tell({ portrait, play, data, leave: name => { words.value = name; sound.music(false); wake(); } });
+    } catch (error) {
+      console.error(error); delete document.body.dataset.scene; portrait.hold(false);
+      say('This gift link is incomplete. Ask for the whole link and try again.');
+    }
+  }
+
   let typing;
   words.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { portrait.setWords(words.value); remember(); }, 140); });
   $('#write').addEventListener('submit', e => { e.preventDefault(); words.blur(); });
   // typing anywhere writes on the portrait
   addEventListener('keydown', e => {
     if (game.on) { if (e.key === 'Escape') game.stop(); return; }
+    if (document.body.dataset.scene || e.target.closest?.('dialog')) { if (e.key === 'ArrowRight') swipe(1); if (e.key === 'ArrowLeft') swipe(-1); return; }
     if (e.key === 'Escape') { words.value = ''; words.dispatchEvent(new Event('input')); words.blur(); return; }
     if (e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.closest?.('input')) words.focus();
   });
 
   // ---- light, turn, scatter, zoom ----
-  const fingers = new Map(); let travelled = 0, pinch = 0, holding = false, holdTimer;
+  const fingers = new Map(); let travelled = 0, pinch = 0, holding = false, holdTimer, began = [0, 0];
   const at = e => [e.clientX / innerWidth, e.clientY / innerHeight];
   const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot((a[0] - b[0]) * innerWidth, (a[1] - b[1]) * innerHeight); };
   canvas.addEventListener('pointerdown', e => {
-    canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, at(e)); travelled = 0; words.blur();
+    canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, at(e)); travelled = 0; began = at(e); words.blur();
     portrait.point(...at(e)); if (fingers.size === 2) pinch = gap();
     clearTimeout(holdTimer);
-    if (fingers.size === 1 && !game.on) holdTimer = setTimeout(() => { if (travelled < 0.012) { holding = true; portrait.heart(true); sound.beat(true); } }, 420);
+    if (fingers.size === 1 && !game.on && !portrait.onPage) holdTimer = setTimeout(() => { if (travelled < 0.012) { holding = true; portrait.heart(true); sound.beat(true); } }, 420);
   });
   addEventListener('pointermove', e => {
     const now = at(e), before = fingers.get(e.pointerId); portrait.point(...now); wake();
     if (!before) return;
     fingers.set(e.pointerId, now);
-    if (game.on) return;
+    if (game.on || portrait.onPage) return;
     if (fingers.size === 2) { const g = gap(); portrait.zoom(g / pinch); pinch = g; travelled = 1; return; }
     travelled += Math.hypot(now[0] - before[0], now[1] - before[1]);
     if (travelled > 0.012 && !holding) portrait.drag(now[0] - before[0], now[1] - before[1]);
@@ -80,6 +99,13 @@ function start(portrait) {
     if (!fingers.delete(e.pointerId)) return;
     clearTimeout(holdTimer);
     if (game.on) { if (e.type === 'pointerup') game.pick(...at(e)); return; }
+    if (portrait.onPage) {                             // swipe to turn, tap to bring to life
+      const dx = at(e)[0] - began[0], dy = at(e)[1] - began[1];
+      if (e.type !== 'pointerup') return;
+      if (Math.abs(dx) > 0.09 && Math.abs(dx) > Math.abs(dy)) swipe(dx < 0 ? 1 : -1);
+      else if (Math.hypot(dx, dy) < 0.02) { portrait.develop(); developed(); sound.play('hair'); }
+      return;
+    }
     if (holding) { holding = false; portrait.heart(false); sound.beat(false); }
     else if (e.type === 'pointerup' && travelled <= 0.012) {
       const touched = portrait.react(...at(e));
@@ -105,7 +131,8 @@ function start(portrait) {
   $('#detail input').addEventListener('input', e => portrait.setDensity(+e.target.value));
   $('#replay').addEventListener('click', () => { portrait.replay(); sound.play('open'); });
   $('#sound').setAttribute('aria-pressed', sound.on);
-  $('#sound').addEventListener('click', () => $('#sound').setAttribute('aria-pressed', sound.toggle()));
+  $('#hush').setAttribute('aria-pressed', sound.on);
+  for (const b of ['#sound', '#hush']) $(b).addEventListener('click', quietSound);
   const copy = async (value, done) => {
     try { await navigator.clipboard.writeText(value); say(done); } catch { say('Your browser blocked copying'); }
   };

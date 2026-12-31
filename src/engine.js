@@ -16,12 +16,11 @@ const loadImage = async src => { const i = new Image(); i.src = src; await i.dec
 export async function createPortrait(canvas, { still = false } = {}) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL2 is not available');
-  const [photo, maps, meta] = await Promise.all([
+  const [photo0, maps0, meta0] = await Promise.all([
     loadImage('assets/colour.webp'), loadImage('assets/maps.png'),
     fetch('assets/meta.json').then(r => r.json()),
     document.fonts.load('700 40px "JetBrains Mono"'),
   ]);
-  const aspect = meta.aspect;
 
   // ---- GL helpers ----
   const program = (vs, fs) => {
@@ -64,29 +63,36 @@ export async function createPortrait(canvas, { still = false } = {}) {
     blur: program(SCREEN_VS, BLUR_FS), finish: program(SCREEN_VS, FINISH_FS),
   };
   gl.bindVertexArray(gl.createVertexArray());
-  const photoTex = picture(photo), mapsTex = picture(maps);
 
   const sparkTex = texture(gl.NEAREST), sparkData = new Float32Array(SPARKS * 8);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, SPARKS, 2, 0, gl.RGBA, gl.FLOAT, sparkData);
 
   // the maps again, readable from here: where the person is, how near, what is hair
-  const mapPixels = (() => {
+  const pixelsOf = maps => {
     const c = document.createElement('canvas'); c.width = maps.width; c.height = maps.height;
     const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(maps, 0, 0);
     return g.getImageData(0, 0, c.width, c.height).data;
-  })();
+  };
   const mapAt = (u, v) => {
     if (u < 0 || v < 0 || u >= 1 || v >= 1) return { person: 0, depth: 0, hair: 0 };
     const i = (Math.floor(v * maps.height) * maps.width + Math.floor(u * maps.width)) * 4;
     return { person: mapPixels[i] / 255, depth: mapPixels[i + 1] / 255, hair: mapPixels[i + 2] / 255 };
   };
   // nose and cheeks, worked out from the eyes so they follow the tilt of the head
-  const spots = (() => {
+  const spotsOf = (meta, aspect) => {
     const [a, b] = meta.eyes.map(e => [e.x, e.y / aspect]), d = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const r = [(b[0] - a[0]) / d, (b[1] - a[1]) / d], down = [-r[1], r[0]];
     const from = (p, x, y) => [p[0] + (r[0] * x + down[0] * y) * d, p[1] + (r[1] * x + down[1] * y) * d];
     return { d, nose: from([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 0, 0.6), cheeks: [from(a, -0.08, 0.66), from(b, 0.16, 0.66)] };
-  })();
+  };
+
+  // ---- scenes: her portrait, and any pages of a book ----
+  let S, meta, aspect, photoTex, mapsTex, maps, mapPixels, spots, cells;
+  const makeScene = (photo, maps, meta, extra = {}) => ({ meta, aspect: meta.aspect, photoTex: picture(photo), mapsTex: picture(maps),
+    maps: { width: maps.width, height: maps.height }, mapPixels: pixelsOf(maps), spots: meta.eyes.length > 1 ? spotsOf(meta, meta.aspect) : null,
+    cells: null, page: false, real: 0, realTo: 0, weather: 0, tint: [0, 0, 0], ...extra });
+  const use = s => { S = s; ({ meta, aspect, photoTex, mapsTex, maps, mapPixels, spots, cells } = s); };
+  const home = makeScene(photo0, maps0, meta0); use(home);
 
   // ---- glyphs ----
   // three drawn shapes sit after the letters in the atlas; they are never used to draw the portrait
@@ -131,20 +137,28 @@ export async function createPortrait(canvas, { still = false } = {}) {
   }
 
   // ---- state ----
-  let W = 0, H = 0, dpr = 1, scale = 1, cells, scene, glowA, glowB;
+  let W = 0, H = 0, dpr = 1, scale = 1, scene, glowA, glowB;
   let density = 1, look = 0, wave = 9, time = 0, intro = still ? 99 : 0, view, slow = 0;
   const cam = { yaw: 0, pitch: 0, dragYaw: 0, dragPitch: 0, zoom: 1, zoomTo: 1 };
   const pointer = { x: 0.5, y: 0.4, active: false, last: -99 };
   const lamp = { x: 0.3, y: 0.2, z: 0.36, power: 2.2 }, gaze = { x: 0, y: 0 };
   const blink = { at: 6, value: 0 }, ripples = Array.from({ length: 4 }, () => [0, 0, -99]);
-  let ripple = 0, dragging = false, sparks = [];
+  let ripple = 0, dragging = false, sparks = [], held = false;
+  let leaving = null, turn = 0, direction = 1, turned = null;
+  const air = { page: 0, tint: [0, 0, 0], aside: 0, asideTo: 0 };
   const fx = { heart: 0, heartTo: 0, blush: 0, blushTo: 0, dark: 0, darkTo: 0, winkAt: -9 };
 
   // World units: the portrait is 1 tall and `aspect` wide, centred on the origin.
   function frame() {
+    if (S.page) {                                                // right half of the book, or the top of a phone
+      const ar = W / H, wide = ar > 1, [x0, y0, x1, y1] = wide ? [0.45, 0.07, 0.96, 0.91] : [0.05, 0.08, 0.95, 0.63];
+      const h = Math.max(1 / (y1 - y0), aspect / ((x1 - x0) * ar));
+      return { h, x: -((wide ? x0 + aspect / (h * ar) / 2 : (x0 + x1) / 2) - 0.5) * h * ar, y: ((y0 + y1) / 2 - 0.5) * h };
+    }
     const ar = W / H, h = Math.max(1.03, 0.86 / ar);
     const narrow = clamp((aspect - h * ar) / (aspect * 0.5), 0, 1);
-    return { h, x: (meta.face.x - 0.5) * aspect * narrow, y: h > 1.03 ? -0.12 * (h - 1) : (h - 1) / 2 };
+    const side = ar > 1 ? air.aside * 0.15 * h * ar : 0, up = ar > 1 ? 0 : air.aside * 0.2 * h;
+    return { h, x: (meta.face.x - 0.5) * aspect * narrow + side, y: (h > 1.03 ? -0.12 * (h - 1) : (h - 1) / 2) - up };
   }
   function resize() {
     dpr = Math.min(devicePixelRatio || 1, 2) * scale;
@@ -160,7 +174,7 @@ export async function createPortrait(canvas, { still = false } = {}) {
     const css = canvas.clientHeight / frame().h, size = canvas.clientWidth < 700 ? 4.4 : 5.6;
     const rows = Math.round(clamp(css / size * density * (glyphs?.wordLen ? 0.68 : 1), 40, 260)), cols = Math.round(rows * aspect / CELL_RATIO);
     if (cells && cells.w === cols && cells.h === rows) return;
-    cells?.free(); cells = target(cols, rows, 2, gl.NEAREST);
+    cells?.free(); cells = S.cells = target(cols, rows, 2, gl.NEAREST);
   }
 
   function matrix() {
@@ -232,7 +246,11 @@ export async function createPortrait(canvas, { still = false } = {}) {
   }
 
   function update(dt) {
-    if (!still) { time += dt; intro += dt; }
+    if (!still) { time += dt; intro = held ? Math.min(intro + dt, 0.5) : intro + dt; }
+    if (leaving && (turn += dt / 1.5) >= 1) { leaving.real = leaving.realTo; leaving = null; turned?.(); turned = null; }
+    for (const s of [S, leaving]) if (s) s.real = still ? s.realTo : clamp(s.real + Math.sign(s.realTo - s.real) * dt / 1.5, Math.min(s.real, s.realTo), Math.max(s.real, s.realTo));
+    air.page = ease(air.page, S.page ? 1 : 0, still ? 1e3 : 3, dt); air.aside = ease(air.aside, air.asideTo, still ? 1e3 : 2.5, dt);
+    air.tint = air.tint.map((v, i) => ease(v, S.tint[i], 3, dt));
     if (wave < 1.6) wave += dt * 1.1;
     const idle = fx.darkTo > 0 ? false : !pointer.active || time - pointer.last > 6;
     const px = idle ? 0.5 + 0.27 * Math.sin(time * 0.43) : pointer.x;
@@ -266,35 +284,48 @@ export async function createPortrait(canvas, { still = false } = {}) {
   }
 
   function draw() {
-    view = matrix();
-    const pass = (prog, to) => { gl.useProgram(prog.p); gl.bindFramebuffer(gl.FRAMEBUFFER, to?.fb ?? null); gl.viewport(0, 0, to?.w ?? W, to?.h ?? H); };
-    const tri = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // while a page turns, the sheet being turned lies on top of the other one
+    const now = S, stack = !leaving ? [[S, 0]] : direction > 0 ? [[S, 0], [leaving, turn]] : [[leaving, 0], [S, 1 - turn]];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, scene.fb); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    stack.forEach(([s, t], i) => { use(s); regrid(); drawScene(Math.max(t, 0), i === stack.length - 1); });
+    use(now); view = matrix(); finish();
+  }
+  const tri = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const pass = (prog, to) => { gl.useProgram(prog.p); gl.bindFramebuffer(gl.FRAMEBUFFER, to?.fb ?? null); gl.viewport(0, 0, to?.w ?? W, to?.h ?? H); };
+
+  function drawScene(bend, last) {
+    view = matrix(); const style = S.page ? 0 : look, words = S.page ? 0 : glyphs.wordLen;
     gl.disable(gl.BLEND);
 
     let q = P.cell; pass(q, cells);
     bind(q, 'uPhoto', 0, photoTex); bind(q, 'uMaps', 1, mapsTex); bind(q, 'uShapes', 2, glyphs.shapes); bind(q, 'uWords', 3, glyphs.words);
-    gl.uniform2f(q.u('uGrid'), cells.w, cells.h); gl.uniform1i(q.u('uLook'), look);
-    for (const [n, v] of Object.entries({ uAspect: aspect, uTime: time, uBlush: fx.blush, uDark: fx.dark, uCheekSize: spots.d * 0.3, uLampPower: lamp.power, uEyeCount: meta.eyes.length,
-      uGlyphs: glyphs.chars.length, uWordLen: glyphs.wordLen, uWave: wave, uMotion: still ? 0 : 1 })) gl.uniform1f(q.u(n), v);
+    gl.uniform2f(q.u('uGrid'), cells.w, cells.h); gl.uniform1i(q.u('uLook'), style);
+    for (const [n, v] of Object.entries({ uAspect: aspect, uTime: time, uBlush: spots ? fx.blush : 0, uDark: S.page ? 0 : fx.dark, uPage: +S.page, uCheekSize: spots ? spots.d * 0.3 : 1, uLampPower: lamp.power, uEyeCount: meta.eyes.length,
+      uGlyphs: glyphs.chars.length, uWordLen: words, uWave: wave, uMotion: still ? 0 : 1 })) gl.uniform1f(q.u(n), v);
     gl.uniform3f(q.u('uLamp'), lamp.x, lamp.y, lamp.z); gl.uniform2f(q.u('uGaze'), gaze.x, gaze.y);
     const w = time - fx.winkAt, wink = w < 0 || w > 0.75 ? 0 : Math.min(1, w / 0.1, (0.75 - w) / 0.2);
-    gl.uniform2f(q.u('uLids'), blink.value, Math.max(blink.value, wink)); gl.uniform4fv(q.u('uCheeks'), spots.cheeks.flat());
-    gl.uniform4fv(q.u('uEyeA'), meta.eyes.flatMap(e => [e.x, e.y / aspect, e.w, e.h]));
-    gl.uniform4fv(q.u('uEyeB'), meta.eyes.flatMap(e => [Math.cos(e.angle), Math.sin(e.angle), e.ix, e.iy]));
+    gl.uniform2f(q.u('uLids'), blink.value, Math.max(blink.value, wink)); gl.uniform4fv(q.u('uCheeks'), spots ? spots.cheeks.flat() : [0, 0, 0, 0]);
+    if (meta.eyes.length) gl.uniform4fv(q.u('uEyeA'), meta.eyes.flatMap(e => [e.x, e.y / aspect, e.w, e.h]));
+    if (meta.eyes.length) gl.uniform4fv(q.u('uEyeB'), meta.eyes.flatMap(e => [Math.cos(e.angle), Math.sin(e.angle), e.ix, e.iy]));
     tri();
 
-    q = P.glyph; pass(q, scene); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    q = P.glyph; pass(q, scene);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     bind(q, 'uInk', 0, cells.tex[0]); bind(q, 'uShape', 1, cells.tex[1]); bind(q, 'uAtlasTex', 2, glyphs.atlas);
     gl.uniformMatrix4fv(q.u('uView'), false, view.m); gl.uniform2f(q.u('uGrid'), cells.w, cells.h); gl.uniform2f(q.u('uAtlas'), glyphs.ax, glyphs.ay);
-    for (const [n, v] of Object.entries({ uAspect: aspect, uTime: time, uIntro: intro, uGlyphs: glyphs.chars.length, uMotion: still ? 0 : 1, uRelief: RELIEF, uDust: DUST, uHeart: fx.heart })) gl.uniform1f(q.u(n), v);
-    gl.uniform1i(q.u('uLook'), look); gl.uniform3fv(q.u('uRipple'), ripples.flat()); gl.uniform2f(q.u('uFace'), meta.face.x, meta.face.y);
+    for (const [n, v] of Object.entries({ uAspect: aspect, uTime: time, uIntro: intro, uGlyphs: glyphs.chars.length, uMotion: still ? 0 : 1, uRelief: RELIEF, uDust: DUST, uHeart: fx.heart, uPage: +S.page, uTurn: bend, uReal: S.real })) gl.uniform1f(q.u(n), v);
+    bind(q, 'uPhoto', 4, photoTex); gl.uniform1i(q.u('uWeather'), S.weather); gl.uniform2f(q.u('uLampAt'), lamp.x * aspect, lamp.y);
+    gl.uniform1i(q.u('uLook'), style); gl.uniform3fv(q.u('uRipple'), ripples.flat()); gl.uniform2f(q.u('uFace'), meta.face.x, meta.face.y);
     gl.uniform2f(q.u('uCentre'), view.tx, view.ty + view.h * 0.05);
     sparkData.fill(0);
     sparks.slice(-SPARKS).forEach((s, i) => { sparkData.set([...s.p, s.size], i * 4); sparkData.set([s.shape, s.alpha, s.spin, s.hue], (SPARKS + i) * 4); });
     bind(q, 'uSparks', 3, sparkTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SPARKS, 2, gl.RGBA, gl.FLOAT, sparkData);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cells.w * cells.h + DUST + SPARKS);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cells.w * cells.h + (last ? DUST + SPARKS : 0));
     gl.disable(gl.BLEND);
+  }
+
+  function finish() {
+    let q;
 
     q = P.blur; let src = scene.tex[0];
     for (const [to, x, y] of [[glowA, 1, 0], [glowB, 0, 1], [glowA, 2.5, 0], [glowB, 0, 2.5]]) {
@@ -302,6 +333,7 @@ export async function createPortrait(canvas, { still = false } = {}) {
     }
     q = P.finish; pass(q, null); bind(q, 'uTex', 0, scene.tex[0]); bind(q, 'uGlow', 1, src);
     gl.uniform1f(q.u('uTime'), still ? 0 : time); gl.uniform1i(q.u('uLook'), look);
+    gl.uniform1f(q.u('uPage'), air.page); gl.uniform3fv(q.u('uTint'), air.tint);
     gl.uniform2f(q.u('uLampScreen'), ((lamp.x - 0.5) * aspect - view.tx) / (view.h * W / H) + 0.5, (0.5 - lamp.y - view.ty) / view.h + 0.5);
     tri();
   }
@@ -334,7 +366,8 @@ export async function createPortrait(canvas, { still = false } = {}) {
     setLook(name) { look = Math.max(0, LOOKS.indexOf(name)); wave = 0; },
     /** Touch the portrait and find out what was touched: 'nose', 'cheek', 'hair' or null. */
     react(x, y) {
-      const reach = Math.max(20, spots.d * aspect * canvas.clientHeight / view.h * 0.3);
+      if (!spots) return null;
+      const reach = Math.max(20, (spots?.d ?? 0) * aspect * canvas.clientHeight / view.h * 0.3);
       const near = s => pixels(project(surface(s[0], s[1] * aspect)), x, y) < reach;
       const [wx, wy] = toWorld(x, y), here = [wx, wy, 0.2];
       if (near(spots.nose)) { fx.winkAt = time; burst(surface(spots.nose[0], spots.nose[1] * aspect, 0.05), { count: 14, speed: 0.42 }); return 'nose'; }
@@ -342,6 +375,27 @@ export async function createPortrait(canvas, { still = false } = {}) {
       if (mapAt(wx / aspect + 0.5, 0.5 - wy).hair > 0.4) { burst(here, { count: 12, shape: [1, 1, 2], speed: 0.3, size: 0.034, fall: 0.12, life: 3 }); return 'hair'; }
       return null;
     },
+    /** Make a page from a photo and its depth map (both blobs). */
+    async addPage(photo, depth, { aspect, tint, face, weather }) {
+      const grey = (tint[0] + tint[1] + tint[2]) / 3; tint = tint.map(v => clamp(grey * 0.75 + (v - grey) * 3.2, 0.02, 1));   // the photo's mood, a little stronger
+      const [a, b] = await Promise.all([createImageBitmap(photo), createImageBitmap(depth)]);
+      return makeScene(a, b, { aspect, eyes: [], face: { x: face[0], y: face[1], w: 0.1, h: 0.1 } },
+        { page: true, tint, weather: ['', 'snow', 'rain', 'petals', 'hearts', 'sparkles', 'flags'].indexOf(weather || '') });
+    },
+    /** Turn to a page, or back to the portrait with no page. Resolves once it lies flat. */
+    show(page, way = 1) {
+      const next = page || home; if (next === S) return Promise.resolve();
+      turned?.(); leaving = S; direction = way; turn = still ? 1 : 0; use(next); regrid(); cam.zoomTo = 1; view = matrix();
+      return new Promise(done => { turned = done; });
+    },
+    /** Bring the page to life as the real photo, or send it back to characters. */
+    develop(on = !S.realTo) { S.realTo = on ? 1 : 0; return on; },
+    get onPage() { return S.page; },
+    /** Hold the opening as a drifting cloud of characters until released. */
+    hold(on) { held = on; if (on) intro = still ? 99 : 0; else blink.at = time + 5; },
+    aside(on) { air.asideTo = on ? 1 : 0; },
+    /** The current frame, and where her face is in it. */
+    shot() { draw(); return { canvas, face: project(surface(meta.face.x, meta.face.y)) }; },
     /** Turn the lights down (0 dark, 1 normal). */
     lights(level) { fx.darkTo = 1 - level; },
     hide(count, shy) {
