@@ -2,10 +2,12 @@ import { SCREEN_VS, CELL_FS, GLYPH_VS, GLYPH_FS, BLUR_FS, FINISH_FS } from './sh
 
 const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i));
 const CELL_RATIO = 0.6;           // width / height of a character
+const RELIEF = 0.42;              // how deep the sculpture is
 const GW = 48, GH = 80;           // one glyph in the atlas, px
 const FOV = 0.5;
-const DUST = 900;
-export const LOOKS = ['colour', 'candle', 'ink', 'depth'];
+const DUST = 900, SPARKS = 256;
+export const SHAPE = { heart: 0, flower: 1, star: 2 };
+export const LOOKS = ['colour', 'candle', 'ink', 'depth', 'rose'];
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = (from, to, rate, dt) => from + (to - from) * (1 - Math.exp(-rate * dt));
@@ -64,10 +66,42 @@ export async function createPortrait(canvas, { still = false } = {}) {
   gl.bindVertexArray(gl.createVertexArray());
   const photoTex = picture(photo), mapsTex = picture(maps);
 
+  const sparkTex = texture(gl.NEAREST), sparkData = new Float32Array(SPARKS * 8);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, SPARKS, 2, 0, gl.RGBA, gl.FLOAT, sparkData);
+
+  // the maps again, readable from here: where the person is, how near, what is hair
+  const mapPixels = (() => {
+    const c = document.createElement('canvas'); c.width = maps.width; c.height = maps.height;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(maps, 0, 0);
+    return g.getImageData(0, 0, c.width, c.height).data;
+  })();
+  const mapAt = (u, v) => {
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) return { person: 0, depth: 0, hair: 0 };
+    const i = (Math.floor(v * maps.height) * maps.width + Math.floor(u * maps.width)) * 4;
+    return { person: mapPixels[i] / 255, depth: mapPixels[i + 1] / 255, hair: mapPixels[i + 2] / 255 };
+  };
+  // nose and cheeks, worked out from the eyes so they follow the tilt of the head
+  const spots = (() => {
+    const [a, b] = meta.eyes.map(e => [e.x, e.y / aspect]), d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const r = [(b[0] - a[0]) / d, (b[1] - a[1]) / d], down = [-r[1], r[0]];
+    const from = (p, x, y) => [p[0] + (r[0] * x + down[0] * y) * d, p[1] + (r[1] * x + down[1] * y) * d];
+    return { d, nose: from([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 0, 0.6), cheeks: [from(a, -0.08, 0.66), from(b, 0.16, 0.66)] };
+  })();
+
   // ---- glyphs ----
+  // three drawn shapes sit after the letters in the atlas; they are never used to draw the portrait
+  function drawShape(g, kind, x, y) {
+    g.save(); g.translate(x, y); g.beginPath();
+    if (kind === 0) { g.moveTo(0, 21); g.bezierCurveTo(-34, -2, -20, -25, 0, -10); g.bezierCurveTo(20, -25, 34, -2, 0, 21); g.fill(); }
+    else if (kind === 1) {
+      for (let i = 0; i < 5; i++) { const a = i * Math.PI * 0.4 - Math.PI / 2; g.moveTo(0, 0); g.ellipse(Math.cos(a) * 12, Math.sin(a) * 12, 9.5, 7, a, 0, 7); }
+      g.fill(); g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(0, 0, 4, 0, 7); g.fill();
+    } else { for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = i % 2 ? 5 : 22; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.fill(); }
+    g.restore();
+  }
   let glyphs = null;
   function buildGlyphs(chars, sequence) {
-    const ax = 16, ay = Math.ceil(chars.length / ax);
+    const ax = 16, ay = Math.ceil((chars.length + 3) / ax);
     const c = document.createElement('canvas'); c.width = ax * GW; c.height = ay * GH;
     const g = c.getContext('2d', { willReadFrequently: true });
     g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#fff';
@@ -77,6 +111,7 @@ export async function createPortrait(canvas, { still = false } = {}) {
       g.save(); g.beginPath(); g.rect((i % ax) * GW, Math.floor(i / ax) * GH, GW, GH); g.clip();
       g.fillText(ch, (i % ax + 0.5) * GW, (Math.floor(i / ax) + 0.54) * GH, GW * 1.02); g.restore();
     });
+    for (let k = 0; k < 3; k++) { const i = chars.length + k; drawShape(g, k, (i % ax + 0.5) * GW, (Math.floor(i / ax) + 0.5) * GH); }
     // how much ink each glyph puts in each sixth of its cell
     const px = g.getImageData(0, 0, c.width, c.height).data, ink = [];
     chars.forEach((_, i) => {
@@ -102,7 +137,8 @@ export async function createPortrait(canvas, { still = false } = {}) {
   const pointer = { x: 0.5, y: 0.4, active: false, last: -99 };
   const lamp = { x: 0.3, y: 0.2, z: 0.36, power: 2.2 }, gaze = { x: 0, y: 0 };
   const blink = { at: 6, value: 0 }, ripples = Array.from({ length: 4 }, () => [0, 0, -99]);
-  let ripple = 0, dragging = false;
+  let ripple = 0, dragging = false, sparks = [];
+  const fx = { heart: 0, heartTo: 0, blush: 0, blushTo: 0, dark: 0, darkTo: 0, winkAt: -9 };
 
   // World units: the portrait is 1 tall and `aspect` wide, centred on the origin.
   function frame() {
@@ -145,6 +181,23 @@ export async function createPortrait(canvas, { still = false } = {}) {
   // screen fraction -> portrait plane
   const toWorld = (sx, sy) => { const v = view || matrix(); return [v.tx + (sx - 0.5) * v.h * W / H, v.ty + (0.5 - sy) * v.h]; };
 
+  // a point on the portrait -> screen fraction
+  const project = p => {
+    const m = (view || matrix()).m, at = r => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r], w = at(3);
+    return [0.5 + at(0) / w / 2, 0.5 - at(1) / w / 2];
+  };
+  const surface = (u, v, lift = 0) => [(u - 0.5) * aspect, 0.5 - v, (mapAt(u, v).depth - 0.5) * RELIEF + lift];
+  const pixels = (a, x, y) => Math.hypot((a[0] - x) * canvas.clientWidth, (a[1] - y) * canvas.clientHeight);
+
+  function burst(p, { count = 18, shape = 0, speed = 0.5, size = 0.03, fall = 0.25, life = 1.8 } = {}) {
+    if (still) return;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * 6.283, v = speed * (0.35 + Math.random() * 0.65);
+      sparks.push({ p: [...p], v: [Math.cos(a) * v, Math.sin(a) * v + speed * 0.35, Math.random() * speed * 0.5], fall, shape: Array.isArray(shape) ? shape[i % shape.length] : shape,
+        size: size * (0.6 + Math.random() * 0.8), alpha: 0, spin: (Math.random() - 0.5) * 0.9, turn: (Math.random() - 0.5) * 2.5, hue: Math.random() * 0.7, age: 0, life: life * (0.7 + Math.random() * 0.6) });
+    }
+  }
+
   function update(dt) {
     if (!still) { time += dt; intro += dt; }
     if (wave < 1.6) wave += dt * 1.1;
@@ -162,6 +215,16 @@ export async function createPortrait(canvas, { still = false } = {}) {
     if (!dragging) { cam.dragYaw = ease(cam.dragYaw, 0, 1.4, dt); cam.dragPitch = ease(cam.dragPitch, 0, 1.4, dt); }
     const opening = intro < 5 ? 1 + 0.7 * Math.pow(1 - clamp(intro / 5, 0, 1), 3) : 1;
     cam.zoom = ease(cam.zoom, cam.zoomTo * opening, intro < 0.1 ? 1e3 : 5, dt);
+    const step = still ? 1e3 : 1;
+    fx.heart = still ? 0 : clamp(fx.heart + Math.sign(fx.heartTo - fx.heart) * dt * 0.75, Math.min(fx.heart, fx.heartTo), Math.max(fx.heart, fx.heartTo));
+    fx.blush = ease(fx.blush, fx.blushTo, (fx.blushTo ? 5 : 0.8) * step, dt); if (fx.blush > 0.97) fx.blushTo = 0;
+    fx.dark = ease(fx.dark, fx.darkTo, 1.8 * step, dt);
+    for (const s of sparks) {
+      s.age += dt; if (s.held) continue;
+      s.v[1] -= s.fall * dt; for (let i = 0; i < 3; i++) { s.v[i] *= Math.exp(-1.1 * dt); s.p[i] += s.v[i] * dt; }
+      s.spin += s.turn * dt; s.alpha = Math.min(1, s.age * 8) * clamp((s.life - s.age) / (s.life * 0.45), 0, 1);
+    }
+    sparks = sparks.filter(s => s.held || s.age < s.life);
     if (!still) {
       const t = time - blink.at;
       blink.value = t < 0 ? 0 : t < 0.09 ? t / 0.09 : t < 0.13 ? 1 : t < 0.3 ? 1 - (t - 0.13) / 0.17 : 0;
@@ -178,9 +241,11 @@ export async function createPortrait(canvas, { still = false } = {}) {
     let q = P.cell; pass(q, cells);
     bind(q, 'uPhoto', 0, photoTex); bind(q, 'uMaps', 1, mapsTex); bind(q, 'uShapes', 2, glyphs.shapes); bind(q, 'uWords', 3, glyphs.words);
     gl.uniform2f(q.u('uGrid'), cells.w, cells.h); gl.uniform1i(q.u('uLook'), look);
-    for (const [n, v] of Object.entries({ uAspect: aspect, uTime: time, uBlink: blink.value, uLampPower: lamp.power, uEyeCount: meta.eyes.length,
+    for (const [n, v] of Object.entries({ uAspect: aspect, uTime: time, uBlush: fx.blush, uDark: fx.dark, uCheekSize: spots.d * 0.3, uLampPower: lamp.power, uEyeCount: meta.eyes.length,
       uGlyphs: glyphs.chars.length, uWordLen: glyphs.wordLen, uWave: wave, uMotion: still ? 0 : 1 })) gl.uniform1f(q.u(n), v);
     gl.uniform3f(q.u('uLamp'), lamp.x, lamp.y, lamp.z); gl.uniform2f(q.u('uGaze'), gaze.x, gaze.y);
+    const w = time - fx.winkAt, wink = w < 0 || w > 0.75 ? 0 : Math.min(1, w / 0.1, (0.75 - w) / 0.2);
+    gl.uniform2f(q.u('uLids'), blink.value, Math.max(blink.value, wink)); gl.uniform4fv(q.u('uCheeks'), spots.cheeks.flat());
     gl.uniform4fv(q.u('uEyeA'), meta.eyes.flatMap(e => [e.x, e.y / aspect, e.w, e.h]));
     gl.uniform4fv(q.u('uEyeB'), meta.eyes.flatMap(e => [Math.cos(e.angle), Math.sin(e.angle), e.ix, e.iy]));
     tri();
@@ -189,9 +254,13 @@ export async function createPortrait(canvas, { still = false } = {}) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     bind(q, 'uInk', 0, cells.tex[0]); bind(q, 'uShape', 1, cells.tex[1]); bind(q, 'uAtlasTex', 2, glyphs.atlas);
     gl.uniformMatrix4fv(q.u('uView'), false, view.m); gl.uniform2f(q.u('uGrid'), cells.w, cells.h); gl.uniform2f(q.u('uAtlas'), glyphs.ax, glyphs.ay);
-    for (const [n, v] of Object.entries({ uAspect: aspect, uTime: time, uIntro: intro, uGlyphs: glyphs.chars.length, uMotion: still ? 0 : 1, uRelief: 0.42 })) gl.uniform1f(q.u(n), v);
+    for (const [n, v] of Object.entries({ uAspect: aspect, uTime: time, uIntro: intro, uGlyphs: glyphs.chars.length, uMotion: still ? 0 : 1, uRelief: RELIEF, uDust: DUST, uHeart: fx.heart })) gl.uniform1f(q.u(n), v);
     gl.uniform1i(q.u('uLook'), look); gl.uniform3fv(q.u('uRipple'), ripples.flat()); gl.uniform2f(q.u('uFace'), meta.face.x, meta.face.y);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cells.w * cells.h + DUST);
+    gl.uniform2f(q.u('uCentre'), view.tx, view.ty + view.h * 0.05);
+    sparkData.fill(0);
+    sparks.slice(-SPARKS).forEach((s, i) => { sparkData.set([...s.p, s.size], i * 4); sparkData.set([s.shape, s.alpha, s.spin, s.hue], (SPARKS + i) * 4); });
+    bind(q, 'uSparks', 3, sparkTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SPARKS, 2, gl.RGBA, gl.FLOAT, sparkData);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cells.w * cells.h + DUST + SPARKS);
     gl.disable(gl.BLEND);
 
     q = P.blur; let src = scene.tex[0];
@@ -230,13 +299,26 @@ export async function createPortrait(canvas, { still = false } = {}) {
     zoom(factor) { cam.zoomTo = clamp(cam.zoomTo * factor, 1, 4); },
     setDensity(v) { density = v; regrid(); },
     setLook(name) { look = Math.max(0, LOOKS.indexOf(name)); wave = 0; },
+    /** Touch the portrait and find out what was touched: 'nose', 'cheek', 'hair' or null. */
+    react(x, y) {
+      const reach = Math.max(20, spots.d * aspect * canvas.clientHeight / view.h * 0.3);
+      const near = s => pixels(project(surface(s[0], s[1] * aspect)), x, y) < reach;
+      const [wx, wy] = toWorld(x, y), here = [wx, wy, 0.2];
+      if (near(spots.nose)) { fx.winkAt = time; burst(surface(spots.nose[0], spots.nose[1] * aspect, 0.05), { count: 14, speed: 0.42 }); return 'nose'; }
+      if (spots.cheeks.some(near)) { fx.blushTo = 1; burst(here, { count: 7, speed: 0.25, size: 0.022 }); return 'cheek'; }
+      if (mapAt(wx / aspect + 0.5, 0.5 - wy).hair > 0.4) { burst(here, { count: 12, shape: [1, 1, 2], speed: 0.3, size: 0.034, fall: 0.12, life: 3 }); return 'hair'; }
+      return null;
+    },
+    /** Gather every character into a heart, or let them go home. */
+    heart(on) { fx.heartTo = on ? 1 : 0; },
+    celebrate() { for (let i = 0; i < 5; i++) setTimeout(() => burst([view.tx + (Math.random() - 0.5) * 0.9 * view.h * W / H, view.ty + (Math.random() - 0.2) * 0.6 * view.h, 0.2], { count: 26, shape: [0, 0, 1, 2], speed: 0.8, size: 0.036, life: 2.6 }), i * 260); },
     replay() { if (!still) { intro = 0; blink.at = time + 5; } },
     setWords(text) {
       const clean = text.replace(/\s+/g, ' ').trim();
       if (!clean) buildGlyphs(ASCII, []);
       else {
         const parts = [...new Intl.Segmenter().segment(clean + ' ')].map(s => s.segment).slice(0, 400);
-        const set = [...new Set(parts)].slice(0, 250);
+        const set = [...new Set(parts)].slice(0, 240);
         buildGlyphs(set, parts.map(c => Math.max(0, set.indexOf(c))));
       }
       regrid(); wave = 0;

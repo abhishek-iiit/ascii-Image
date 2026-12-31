@@ -1,9 +1,8 @@
 import { createPortrait, LOOKS } from './engine.js';
+import { sound } from './sound.js';
 
 const $ = s => document.querySelector(s);
 const canvas = $('#stage'), words = $('#words'), hint = $('#hint'), status = $('#status');
-
-if (matchMedia('(hover: none)').matches) hint.textContent = 'Touch to light. Drag to turn. Tap to scatter.';
 
 let hideStatus;
 function say(message) {
@@ -20,6 +19,7 @@ try {
 }
 
 function start(portrait) {
+  window.portrait = portrait;                       // for the curious, in the console
   // ---- words and look live in the link, never on a server ----
   const params = new URLSearchParams(location.hash.slice(1));
   const remember = () => {
@@ -45,12 +45,14 @@ function start(portrait) {
   });
 
   // ---- light, turn, scatter, zoom ----
-  const fingers = new Map(); let travelled = 0, pinch = 0;
+  const fingers = new Map(); let travelled = 0, pinch = 0, holding = false, holdTimer;
   const at = e => [e.clientX / innerWidth, e.clientY / innerHeight];
   const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot((a[0] - b[0]) * innerWidth, (a[1] - b[1]) * innerHeight); };
   canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, at(e)); travelled = 0; words.blur();
     portrait.point(...at(e)); if (fingers.size === 2) pinch = gap();
+    clearTimeout(holdTimer);
+    if (fingers.size === 1) holdTimer = setTimeout(() => { if (travelled < 0.012) { holding = true; portrait.heart(true); sound.beat(true); } }, 420);
   });
   addEventListener('pointermove', e => {
     const now = at(e), before = fingers.get(e.pointerId); portrait.point(...now); wake();
@@ -58,11 +60,16 @@ function start(portrait) {
     fingers.set(e.pointerId, now);
     if (fingers.size === 2) { const g = gap(); portrait.zoom(g / pinch); pinch = g; travelled = 1; return; }
     travelled += Math.hypot(now[0] - before[0], now[1] - before[1]);
-    if (travelled > 0.012) portrait.drag(now[0] - before[0], now[1] - before[1]);
+    if (travelled > 0.012 && !holding) portrait.drag(now[0] - before[0], now[1] - before[1]);
   });
   const lift = e => {
     if (!fingers.delete(e.pointerId)) return;
-    if (e.type === 'pointerup' && travelled <= 0.012) portrait.touch(...at(e));
+    clearTimeout(holdTimer);
+    if (holding) { holding = false; portrait.heart(false); sound.beat(false); }
+    else if (e.type === 'pointerup' && travelled <= 0.012) {
+      const touched = portrait.react(...at(e));
+      if (touched) sound.play(touched); else { portrait.touch(...at(e)); sound.play('ripple'); }
+    }
     if (!fingers.size) portrait.release();
     hint.classList.add('gone');
   };
@@ -81,7 +88,9 @@ function start(portrait) {
   // ---- controls ----
   $('#looks').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setLook(b.dataset.look); remember(); } });
   $('#detail input').addEventListener('input', e => portrait.setDensity(+e.target.value));
-  $('#replay').addEventListener('click', () => portrait.replay());
+  $('#replay').addEventListener('click', () => { portrait.replay(); sound.play('open'); });
+  $('#sound').setAttribute('aria-pressed', sound.on);
+  $('#sound').addEventListener('click', () => $('#sound').setAttribute('aria-pressed', sound.toggle()));
   const copy = async (value, done) => {
     try { await navigator.clipboard.writeText(value); say(done); } catch { say('Your browser blocked copying'); }
   };

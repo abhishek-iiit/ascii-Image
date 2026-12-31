@@ -4,6 +4,7 @@
 :root { --ground: #0a1214; --text: #f1e6d6; --quiet: #b3aa9c; --accent: #f0c48a; --edge: 28px; }
 body[data-look="candle"] { --ground: #0c0604; --text: #ffe3c0; --quiet: #bf9c78; --accent: #ffb866; }
 body[data-look="depth"]  { --ground: #080a18; --text: #ece8ff; --quiet: #a7a5cc; --accent: #ff7d92; }
+body[data-look="rose"]   { --ground: #16060d; --text: #ffe6ea; --quiet: #d3a3b0; --accent: #ff7f9c; }
 body[data-look="ink"]    { --ground: #efe9dc; --text: #211d2b; --quiet: #5d5663; --accent: #1f3fae; }
 
 * { box-sizing: border-box; margin: 0; }
