@@ -198,10 +198,43 @@ export async function createPortrait(canvas, { still = false } = {}) {
     }
   }
 
+  // ---- hide and seek: hearts that only show up in lamplight ----
+  const HIDE_REACH = 0.15;
+  function hidingPlace(taken) {
+    let best = null, score = -1;
+    for (let i = 0; i < 260; i++) {
+      const u = 0.04 + Math.random() * 0.92, v = 0.1 + Math.random() * 0.72, p = surface(u, v, 0.035);
+      if (mapAt(u, v).person < 0.95) continue;
+      const [x, y] = project(p); if (x < 0.07 || x > 0.93 || y < 0.14 || y > 0.76) continue;
+      const room = Math.min(1, ...taken.map(t => Math.hypot(t[0] - p[0], t[1] - p[1])));
+      if (room > score) { score = room; best = p; }
+      if (room > 0.24 && i > 40) break;
+    }
+    return best || surface(meta.face.x, meta.face.y, 0.035);
+  }
+  function seek(s, dt) {
+    if (s.flee) {
+      s.flee = Math.min(1, s.flee + dt * 1.5); const k = s.flee * s.flee * (3 - 2 * s.flee);
+      s.p = s.from.map((a, i) => a + (s.to[i] - a) * k); s.p[2] += Math.sin(k * Math.PI) * 0.12; s.alpha = Math.max(s.alpha, 0.6);
+      if (s.flee === 1) s.flee = 0;
+      return;
+    }
+    const [x, y] = project(s.p), reach = Math.max(80, canvas.clientHeight * HIDE_REACH);
+    const near = clamp(1.25 - pixels([x, y], pointer.x, pointer.y) / reach, 0, 1);
+    const whisper = s.hint ? 0.32 + 0.3 * Math.sin(s.age * 5) : 0;
+    s.alpha = ease(s.alpha, Math.max(near, whisper), 9, dt); s.spin = Math.sin(s.age * 2.2) * 0.16;
+    s.size = 0.05 + 0.006 * Math.sin(s.age * 6);
+    s.lit = near > 0.35 ? s.lit + dt : 0;
+    if (s.shy && !still && s.lit > 0.35) {                       // a shy one runs away, once
+      s.shy = false; s.from = [...s.p]; s.to = hidingPlace(sparks.filter(o => o.held && o !== s).map(o => o.p).concat([s.p])); s.flee = 0.001;
+      burst(s.p, { count: 6, shape: 2, speed: 0.25, size: 0.02, life: 1 });
+    }
+  }
+
   function update(dt) {
     if (!still) { time += dt; intro += dt; }
     if (wave < 1.6) wave += dt * 1.1;
-    const idle = !pointer.active || time - pointer.last > 6;
+    const idle = fx.darkTo > 0 ? false : !pointer.active || time - pointer.last > 6;
     const px = idle ? 0.5 + 0.27 * Math.sin(time * 0.43) : pointer.x;
     const py = idle ? 0.36 + 0.2 * Math.sin(time * 0.61 + 1) : pointer.y;
     const move = still ? 0 : 1;
@@ -220,7 +253,7 @@ export async function createPortrait(canvas, { still = false } = {}) {
     fx.blush = ease(fx.blush, fx.blushTo, (fx.blushTo ? 5 : 0.8) * step, dt); if (fx.blush > 0.97) fx.blushTo = 0;
     fx.dark = ease(fx.dark, fx.darkTo, 1.8 * step, dt);
     for (const s of sparks) {
-      s.age += dt; if (s.held) continue;
+      s.age += dt; if (s.held) { seek(s, dt); continue; }
       s.v[1] -= s.fall * dt; for (let i = 0; i < 3; i++) { s.v[i] *= Math.exp(-1.1 * dt); s.p[i] += s.v[i] * dt; }
       s.spin += s.turn * dt; s.alpha = Math.min(1, s.age * 8) * clamp((s.life - s.age) / (s.life * 0.45), 0, 1);
     }
@@ -309,6 +342,27 @@ export async function createPortrait(canvas, { still = false } = {}) {
       if (mapAt(wx / aspect + 0.5, 0.5 - wy).hair > 0.4) { burst(here, { count: 12, shape: [1, 1, 2], speed: 0.3, size: 0.034, fall: 0.12, life: 3 }); return 'hair'; }
       return null;
     },
+    /** Turn the lights down (0 dark, 1 normal). */
+    lights(level) { fx.darkTo = 1 - level; },
+    hide(count, shy) {
+      sparks = sparks.filter(s => !s.held); const taken = [];
+      for (let i = 0; i < count; i++) {
+        const p = hidingPlace(taken); taken.push(p);
+        sparks.push({ held: true, p, v: [0, 0, 0], shape: 0, size: 0.05, alpha: 0, spin: 0, hue: 0.05, age: Math.random() * 9, lit: 0, shy: i < shy, hint: false, flee: 0 });
+      }
+    },
+    /** Whisper where one of the hidden hearts is. */
+    hint(on) { sparks.filter(s => s.held).forEach((s, i) => { s.hint = on && i === 0; }); },
+    /** Try to pick up a heart here. */
+    pick(x, y) {
+      const reach = matchMedia('(hover: none)').matches ? 62 : 44;
+      const [d, s] = sparks.filter(s => s.held && s.alpha > 0.2).map(s => [pixels(project(s.p), x, y), s]).sort((a, b) => a[0] - b[0])[0] || [];
+      if (!s || d > reach) return false;
+      sparks.splice(sparks.indexOf(s), 1); burst(s.p, { count: 24, shape: [0, 0, 2], speed: 0.6 }); return true;
+    },
+    clearHidden() { sparks = sparks.filter(s => !s.held); },
+    hidden: () => sparks.filter(s => s.held).map(s => project(s.p)),
+    settle() { cam.zoomTo = 1; },
     /** Gather every character into a heart, or let them go home. */
     heart(on) { fx.heartTo = on ? 1 : 0; },
     celebrate() { for (let i = 0; i < 5; i++) setTimeout(() => burst([view.tx + (Math.random() - 0.5) * 0.9 * view.h * W / H, view.ty + (Math.random() - 0.2) * 0.6 * view.h, 0.2], { count: 26, shape: [0, 0, 1, 2], speed: 0.8, size: 0.036, life: 2.6 }), i * 260); },

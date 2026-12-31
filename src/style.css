@@ -1,6 +1,9 @@
 @font-face { font-family: "JetBrains Mono"; src: url(../assets/fonts/jetbrains-mono-500.woff2) format("woff2"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url(../assets/fonts/jetbrains-mono-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
 
+@font-face { font-family: Kalam; src: url(../assets/fonts/kalam-latin.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Kalam; src: url(../assets/fonts/kalam-devanagari.woff2) format("woff2"); font-display: swap; unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+
 :root { --ground: #0a1214; --text: #f1e6d6; --quiet: #b3aa9c; --accent: #f0c48a; --edge: 28px; }
 body[data-look="candle"] { --ground: #0c0604; --text: #ffe3c0; --quiet: #bf9c78; --accent: #ffb866; }
 body[data-look="depth"]  { --ground: #080a18; --text: #ece8ff; --quiet: #a7a5cc; --accent: #ff7d92; }
@@ -16,7 +19,7 @@ body { background: var(--ground); color: var(--text); font: 500 13px/1.4 "JetBra
 [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-#ui { position: fixed; inset: auto 0 0; padding: 0 var(--edge) max(22px, env(safe-area-inset-bottom)); display: grid; gap: 16px; pointer-events: none; }
+#ui { position: fixed; inset: auto 0 0; padding: 0 var(--edge) max(22px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 16px 28px; pointer-events: none; transition: opacity .6s; }
 #ui::before { content: ""; position: absolute; inset: -40px 0 0; z-index: -1; pointer-events: none; background: linear-gradient(transparent, color-mix(in srgb, var(--ground) 82%, transparent) 60%); }
 #ui > * { pointer-events: auto; }
 #write { justify-self: start; width: min(460px, 100%); }
@@ -26,7 +29,8 @@ body { background: var(--ground); color: var(--text); font: 500 13px/1.4 "JetBra
 #words:focus { border-color: var(--accent); }
 #words::placeholder { color: var(--text); opacity: .75; font-weight: 500; }
 
-#tools { display: flex; align-items: center; gap: 8px 28px; }
+#invite { display: flex; gap: 12px; }
+#tools { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px 28px; }
 #looks, #actions { display: flex; gap: 4px 18px; }
 #actions { margin-left: auto; }
 button { font: inherit; color: var(--quiet); background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 0 5px; cursor: pointer; white-space: nowrap; }
@@ -41,6 +45,22 @@ button[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
 #status { left: auto; right: var(--edge); color: var(--text); opacity: 0; transition-duration: .25s; }
 #status.on { opacity: 1; }
 #hint.gone { opacity: 0; }
+button.solid { color: var(--ground); background: var(--accent); border: 0; border-radius: 6px; padding: 11px 16px; font-weight: 700; }
+button.solid:hover { color: var(--ground); background: color-mix(in srgb, var(--accent) 82%, white); }
+
+/* the game */
+body.playing #ui, body.playing #hint { opacity: 0; visibility: hidden; }
+#game { position: fixed; inset: 0; pointer-events: none; color: #ffe3c0; }
+#score { position: absolute; top: max(20px, env(safe-area-inset-top)); left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 22px; }
+#score button { pointer-events: auto; color: #d9b48c; }
+#hearts { display: flex; gap: 7px; }
+#hearts svg { width: 21px; height: 21px; fill: transparent; stroke: #b98b66; stroke-width: 1.7; transition: fill .4s, stroke .4s, transform .5s cubic-bezier(.2, 2.4, .4, 1); }
+#hearts svg.on { fill: #ff4b6e; stroke: #ff4b6e; transform: scale(1.18); }
+#clock { font-variant-numeric: tabular-nums; }
+#note { position: absolute; left: 50%; bottom: max(7vh, 40px); translate: -50% 0; width: min(720px, 90vw); text-align: center; text-wrap: balance;
+  font: 400 clamp(23px, 3.1vw, 36px)/1.35 Kalam, cursive; text-shadow: 0 0 22px #000, 0 0 8px #000; opacity: 0; transition: opacity .5s; }
+#note.on { opacity: 1; }
+
 /* step out of the way while the portrait is being looked at */
 #tools { transition: opacity .8s; }
 body.quiet #tools:not(:focus-within) { opacity: 0; }
@@ -48,6 +68,10 @@ body.quiet #tools:not(:focus-within) { opacity: 0; }
 @media (max-width: 760px) {
   :root { --edge: 18px; }
   #ui { gap: 8px; }
+  #ui { grid-template-columns: minmax(0, 1fr); }
+  #text { display: none; }
+  #invite { order: -1; }
+  #invite button { flex: 1; }
   #tools { flex-wrap: wrap; }
   #words { font-size: 17px; }
   #detail { display: none; }

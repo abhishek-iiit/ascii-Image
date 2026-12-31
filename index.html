@@ -25,6 +25,9 @@
     <label for="words">Rewrite the portrait in your words</label>
     <input id="words" type="text" maxlength="200" placeholder="Type a name, a line, a secret" enterkeyhint="done" spellcheck="false">
   </form>
+  <div id="invite">
+    <button type="button" id="play" class="solid">Find the seven hearts</button>
+  </div>
   <div id="tools">
     <div id="looks" role="group" aria-label="Look">
       <button type="button" data-look="colour" aria-pressed="true">Colour</button>
@@ -43,6 +46,10 @@
     </div>
   </div>
 </main>
+<section id="game" aria-label="Find the seven hearts" hidden>
+  <div id="score"><span id="hearts" role="img" aria-label="0 of 7 found"></span><time id="clock">0:00</time><button type="button" id="leave">Stop</button></div>
+  <p id="note" role="status"></p>
+</section>
 <p id="hint">Move to light. Drag to turn. Tap the nose. Hold for a heart.</p>
 <p id="status" role="status"></p>
 </body>

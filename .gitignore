@@ -4,7 +4,12 @@
 *.HEIC
 *.jpg
 *.jpeg
+*.JPG
+*.JPEG
+*.HEIF
 !assets/preview.jpg
 .DS_Store
 .claude/
 .code-review-graph/
+# the words, the key and the originals of the gift
+gift/

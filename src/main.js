@@ -1,5 +1,6 @@
 import { createPortrait, LOOKS } from './engine.js';
 import { sound } from './sound.js';
+import { createGame } from './play.js';
 
 const $ = s => document.querySelector(s);
 const canvas = $('#stage'), words = $('#words'), hint = $('#hint'), status = $('#status');
@@ -35,11 +36,23 @@ function start(portrait) {
   if (LOOKS.includes(params.get('look'))) setLook(params.get('look'));
   if (params.get('say')) { words.value = params.get('say').slice(0, 200); portrait.setWords(words.value); }
 
+  // ---- the game ----
+  const game = createGame(portrait);
+  async function play(notes) {
+    const before = document.body.dataset.look; setLook('candle'); hint.classList.add('gone');
+    const result = await game.play(notes);
+    setLook(before); return result;
+  }
+  $('#play').addEventListener('click', async () => {
+    const result = await play(); if (result) say(`All seven in ${result.time}. ${result.record ? 'Your best yet.' : `Your best is ${result.best}.`}`);
+  });
+
   let typing;
   words.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { portrait.setWords(words.value); remember(); }, 140); });
   $('#write').addEventListener('submit', e => { e.preventDefault(); words.blur(); });
   // typing anywhere writes on the portrait
   addEventListener('keydown', e => {
+    if (game.on) { if (e.key === 'Escape') game.stop(); return; }
     if (e.key === 'Escape') { words.value = ''; words.dispatchEvent(new Event('input')); words.blur(); return; }
     if (e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.closest?.('input')) words.focus();
   });
@@ -52,12 +65,13 @@ function start(portrait) {
     canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, at(e)); travelled = 0; words.blur();
     portrait.point(...at(e)); if (fingers.size === 2) pinch = gap();
     clearTimeout(holdTimer);
-    if (fingers.size === 1) holdTimer = setTimeout(() => { if (travelled < 0.012) { holding = true; portrait.heart(true); sound.beat(true); } }, 420);
+    if (fingers.size === 1 && !game.on) holdTimer = setTimeout(() => { if (travelled < 0.012) { holding = true; portrait.heart(true); sound.beat(true); } }, 420);
   });
   addEventListener('pointermove', e => {
     const now = at(e), before = fingers.get(e.pointerId); portrait.point(...now); wake();
     if (!before) return;
     fingers.set(e.pointerId, now);
+    if (game.on) return;
     if (fingers.size === 2) { const g = gap(); portrait.zoom(g / pinch); pinch = g; travelled = 1; return; }
     travelled += Math.hypot(now[0] - before[0], now[1] - before[1]);
     if (travelled > 0.012 && !holding) portrait.drag(now[0] - before[0], now[1] - before[1]);
@@ -65,6 +79,7 @@ function start(portrait) {
   const lift = e => {
     if (!fingers.delete(e.pointerId)) return;
     clearTimeout(holdTimer);
+    if (game.on) { if (e.type === 'pointerup') game.pick(...at(e)); return; }
     if (holding) { holding = false; portrait.heart(false); sound.beat(false); }
     else if (e.type === 'pointerup' && travelled <= 0.012) {
       const touched = portrait.react(...at(e));
@@ -75,7 +90,7 @@ function start(portrait) {
   };
   addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
   document.documentElement.addEventListener('pointerleave', () => portrait.leave());
-  canvas.addEventListener('wheel', e => { e.preventDefault(); portrait.zoom(Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); if (!game.on) portrait.zoom(Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
 
   let resting;
   function wake() {

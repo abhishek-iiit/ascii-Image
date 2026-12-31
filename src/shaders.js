@@ -70,7 +70,8 @@ void main(){
   vec3 pos=vec3(uv.x,uv.y/uAspect,maps.g*.28);
   vec3 L=vec3(uLamp.x,uLamp.y/uAspect,uLamp.z)-pos;
   float dist=length(L); L/=dist;
-  float lit=max(dot(n,L),0.)*uLampPower/(1.+9.*dist*dist);
+  // in the dark the lamp is smaller, and softer so it never cuts hard shadows into the face
+  float lit=max(mix(dot(n,L),dot(n,L)*.45+.55,uDark),0.)*uLampPower/(1.+9.*dist*dist+uDark*520.*pow(dist*dist,3.));
   float spec=pow(max(dot(n,normalize(L+vec3(0,0,1))),0.),24.)*uLampPower/(1.+14.*dist*dist);
   float ambient = uLook==1 ? .10 : uLook==2 ? .92 : .60;
   float gain    = uLook==1 ? 2.3 : uLook==2 ? .25 : .62;
