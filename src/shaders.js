@@ -1,0 +1,216 @@
+// Three passes per frame:
+//   1. CELL   one pixel per character: light the photo, animate the eyes, choose a glyph
+//   2. GLYPH  one quad per character, placed in 3D by the depth map
+//   3. FINISH glow, vignette and grain
+
+const NOISE = `
+float hash(float n){ return fract(sin(n*127.1)*43758.5453); }
+float hash2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),mix(hash2(i+vec2(0,1)),hash2(i+vec2(1,1)),f.x),f.y); }
+`;
+
+export const SCREEN_VS = `#version 300 es
+out vec2 vUv;
+void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.-1.,0,1); }`;
+
+export const CELL_FS = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D uPhoto,uMaps,uShapes,uWords;
+uniform vec2 uGrid; uniform float uAspect,uTime,uBlink,uLampPower,uEyeCount,uGlyphs,uWordLen,uWave,uMotion;
+uniform vec4 uEyeA[2];   // centre xy, half width, half height (y and h in width units)
+uniform vec4 uEyeB[2];   // cos, sin of tilt, iris xy
+uniform vec2 uGaze; uniform vec3 uLamp; uniform int uLook;
+layout(location=0) out vec4 oInk;    // colour, glyph index
+layout(location=1) out vec4 oShape;  // alpha, depth, hair, coverage
+${NOISE}
+float value(vec3 c){ return mix(dot(c,vec3(.299,.587,.114)),max(c.r,max(c.g,c.b)),.45); }
+
+// The photo, with eyelids and irises moved.
+vec3 live(vec2 uv,float lod){
+  float shade=1.;
+  for(int i=0;i<2;i++){
+    if(float(i)>=uEyeCount) break;
+    vec4 a=uEyeA[i],b=uEyeB[i];
+    vec2 d=vec2(uv.x-a.x,uv.y/uAspect-a.y);
+    vec2 p=vec2(d.x*b.x+d.y*b.y,-d.x*b.y+d.y*b.x)/vec2(a.z,a.w);
+    float r=dot(p*vec2(.86,.8),p*vec2(.86,.8));
+    if(r>1.) continue;
+    float lid=mix(-1.3,.95,uBlink)-.35*p.x*p.x*(uBlink-.5);
+    vec2 q=p;
+    if(uBlink>.02 && p.y<lid){ q.y=-1.75-.25*(p.y+1.); shade=1.-.65*smoothstep(.45,.0,lid-p.y); }
+    else q-=uGaze*vec2(.26,.22)*(1.-r)*(1.-r)*1.5;
+    vec2 m=(q-p)*vec2(a.z,a.w);
+    uv+=vec2(m.x*b.x-m.y*b.y,(m.x*b.y+m.y*b.x)*uAspect);
+  }
+  return textureLod(uPhoto,uv,lod).rgb*shade;
+}
+void main(){
+  vec2 cell=floor(gl_FragCoord.xy), uv=(cell+.5)/uGrid, st=1./uGrid;
+  vec4 maps=texture(uMaps,uv);
+  float feather=smoothstep(1.,.70,uv.y)*smoothstep(0.,.03,uv.x)*smoothstep(1.,.97,uv.x);
+  float alpha=smoothstep(.55,.9,maps.r)*feather;
+  if(alpha<.02){ oInk=vec4(0); oShape=vec4(0,maps.g,0,0); return; }
+
+  // surface direction from the depth map, then a lamp hanging in front of it
+  vec2 e=vec2(.011,.011*uAspect);
+  float l=2.5;
+  float dx=textureLod(uMaps,uv+vec2(e.x,0),l).g-textureLod(uMaps,uv-vec2(e.x,0),l).g;
+  float dy=textureLod(uMaps,uv+vec2(0,e.y),l).g-textureLod(uMaps,uv-vec2(0,e.y),l).g;
+  vec3 n=normalize(vec3(-dx*14.,-dy*14.,1.));
+  vec3 pos=vec3(uv.x,uv.y/uAspect,maps.g*.28);
+  vec3 L=vec3(uLamp.x,uLamp.y/uAspect,uLamp.z)-pos;
+  float dist=length(L); L/=dist;
+  float lit=max(dot(n,L),0.)*uLampPower/(1.+9.*dist*dist);
+  float spec=pow(max(dot(n,normalize(L+vec3(0,0,1))),0.),24.)*uLampPower/(1.+14.*dist*dist);
+  float ambient = uLook==1 ? .10 : uLook==2 ? .92 : .60;
+  float gain    = uLook==1 ? 2.3 : uLook==2 ? .25 : .62;
+  vec3 lampCol  = uLook==1 ? vec3(1.,.74,.42) : vec3(1.,.95,.88);
+  vec3 light=vec3(ambient)+lampCol*lit*gain;
+
+  // six samples per cell describe its shape
+  float lod=max(0.,log2(1600./uGrid.x/2.6));
+  float s[6]; float top=0.; vec3 col=vec3(0); float around=value(textureLod(uPhoto,uv,6.).rgb), near=value(textureLod(uPhoto,uv,4.2).rgb);
+  float sheen=maps.b*(noise(vec2(uv.x*26.+uv.y*7.,uv.y*9.-uTime*.55))-.35)*.22*uMotion;
+  for(int k=0;k<6;k++){
+    vec2 o=(vec2(float(k%2),float(k/2))-vec2(.5,1.))*vec2(.5,.333);
+    vec3 c=live(uv+o*st,lod); col+=c/6.;
+    float v=value(c); v+=(v-around)*.55+(v-near)*.75;           // local contrast keeps eyes and smile crisp
+    v=max(v,0.); v=pow(v,1.12)*1.12*value(light); v=v/(1.+.22*v*v);
+    if(uLook==2) v=1.-smoothstep(.06,.74,v);
+    if(uLook==3) v=(.22+1.15*v)*(.25+.75*maps.g*lit*1.2+.3*smoothstep(.35,.0,abs(fract(maps.g*16.-uTime*.15)-.5)));
+    s[k]=clamp(v+maps.b*.05+sheen+spec*.25,0.,1.); top=max(top,s[k]);
+  }
+  float cover=0.;
+  for(int k=0;k<6;k++){ s[k]=pow(s[k]/max(top,.001),uLook==2?1.:1.5)*top; cover+=s[k]/6.; }
+
+  float glyph=0.;
+  if(uWordLen>.5){
+    glyph=texelFetch(uWords,ivec2(int(mod(cell.y*uGrid.x+cell.x,uWordLen)),0),0).r;
+  } else {
+    float best=1e9;
+    for(int g=0;g<int(uGlyphs);g++){
+      vec4 A=texelFetch(uShapes,ivec2(g,0),0),B=texelFetch(uShapes,ivec2(g,1),0);
+      vec3 u=vec3(s[0],s[1],s[2])-A.xyz, w=vec3(s[3],s[4],s[5])-vec3(A.w,B.xy);
+      float d=dot(u,u)+dot(w,w); if(d<best){ best=d; glyph=float(g); }
+    }
+  }
+  // a front of scrambled characters sweeps across when the words change
+  float front=abs(distance(vec2(uv.x,uv.y/uAspect),vec2(.45,.3))-uWave);
+  if(uWave<1.6 && front<.05) glyph=floor(hash2(cell+floor(uTime*24.))*uGlyphs);
+
+  vec3 ink;
+  float v=value(col);
+  if(uLook==2){
+    ink=mix(col*.55,vec3(.10,.09,.16),.45);
+    if(uWordLen>.5) ink=mix(vec3(.93,.90,.84),ink,clamp(cover*1.5,0.,1.));
+  } else if(uLook==3){
+    ink=mix(vec3(.12,.20,.75),mix(vec3(.95,.25,.42),vec3(1.,.86,.45),smoothstep(.55,1.,maps.g)),smoothstep(.12,.62,maps.g));
+    ink*=.45+.75*cover;
+  } else {
+    vec3 hue=col/max(max(col.r,max(col.g,col.b)),.06);
+    float b=uWordLen>.5 ? cover*1.35+.02 : .16+cover*1.05;
+    ink=hue*b*mix(vec3(1),lampCol,clamp(lit*gain*.5,0.,1.))+spec*.22*lampCol;
+    ink=mix(vec3(value(ink)),ink,1.12);
+    ink+=maps.b*vec3(.05,.035,.03);
+  }
+  ink/=max(1.,max(ink.r,max(ink.g,ink.b)));   // too bright: keep the hue, don't clip to yellow
+  oInk=vec4(max(ink,0.),glyph/255.);
+  oShape=vec4(alpha,maps.g,maps.b,cover);
+}`;
+
+export const GLYPH_VS = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D uInk,uShape; uniform mat4 uView;
+uniform vec2 uGrid,uAtlas; uniform float uAspect,uTime,uIntro,uGlyphs,uMotion,uRelief,uDust; uniform int uLook;
+uniform vec3 uRipple[4]; uniform vec2 uFace;
+out vec2 vUv; out vec4 vInk; out float vFill;
+${NOISE}
+void main(){
+  vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1);
+  int cols=int(uGrid.x), total=cols*int(uGrid.y), id=gl_InstanceID;
+  vec2 size=vec2(uAspect,1.)/uGrid; vec3 p; vec4 ink; float alpha,glyph,scale=1.,spin=0.;
+  float r1=hash(float(id)*.013+1.),r2=hash(float(id)*.017+7.),r3=hash(float(id)*.019+13.);
+  vFill=0.;
+  if(id<total){
+    ivec2 c=ivec2(id%cols,id/cols);
+    vec4 shape=texelFetch(uShape,c,0);
+    if(shape.r<.02){ gl_Position=vec4(2,2,2,1); return; }
+    ink=texelFetch(uInk,c,0); alpha=shape.r; glyph=floor(ink.a*255.+.5);
+    vec2 uv=(vec2(c)+.5)/uGrid;
+    p=vec3((uv.x-.5)*uAspect,.5-uv.y,(shape.g-.5)*uRelief);
+    // breathing lifts the chest, barely moves the head
+    float chest=smoothstep(uFace.y+.12,uFace.y+.45,uv.y), breath=sin(uTime*1.25);
+    p.y+=breath*.0045*chest*uMotion; p.z+=breath*.012*chest*uMotion;
+    p.xy+=vec2(sin(uTime*.5),cos(uTime*.4))*.0022*(1.-chest)*uMotion;
+    // wind: long slow gusts with finer strands riding on them
+    float gust=.45+.55*sin(uTime*.35+sin(uTime*.21)*2.);
+    float w1=noise(vec2(uv.x*7.-uTime*.7,uv.y*5.+uTime*.2))-.5, w2=noise(vec2(uv.x*34.-uTime*1.9,uv.y*11.))-.5;
+    float loose=shape.b*(.35+.65*smoothstep(uFace.y-.25,uFace.y+.25,uv.y));
+    p+=loose*uMotion*gust*vec3(.020*w1+.009*w2+.003,.012*w2,.05*w1);
+    // touch: a ring of characters lifts off and settles
+    for(int i=0;i<4;i++){
+      float age=uTime-uRipple[i].z; if(age<0.||age>2.6) continue;
+      vec2 d=p.xy-uRipple[i].xy; float R=length(d), f=(R-age*.62)/.055;
+      float k=exp(-f*f)*exp(-age*1.5);
+      p.z+=k*(.16+.12*r1); p.xy+=d/max(R,.01)*k*.03; scale+=k*.7; spin+=k*(r2-.5)*2.;
+      ink.rgb+=k*.35*(uLook==2?-1.:1.);
+    }
+    // opening: characters arrive from a turning cloud, face first
+    float start=.15+1.5*distance(vec2(uv.x*uAspect,uv.y),vec2(uFace.x*uAspect,uFace.y))+r1*.9;
+    float t=clamp((uIntro-start)/1.7,0.,1.), k=1.-pow(1.-t,4.);
+    if(k<1.){
+      float ang=r2*6.283+(1.-k)*(1.2+r3), rad=.22+1.05*sqrt(r3);
+      vec3 far=vec3(cos(ang)*rad,(r1-.5)*1.3+sin(ang*2.)*.12,sin(ang)*rad*.7-.2);
+      p=mix(far,p,k); spin+=(1.-k)*(r1-.5)*9.;
+      if(t<.93) glyph=floor(hash(float(id)+floor(uTime*18.))*uGlyphs);
+      alpha*=mix(.8,1.,k)*smoothstep(0.,.5,uIntro); scale*=1.+(1.-k)*.9;
+    }
+    vFill=(uLook==2?.55*shape.a:.34*smoothstep(0.,.5,shape.a))*k;
+  } else {
+    // loose characters adrift in the colours of the room: teal window left, warm wall right
+    float f=float(id-total);
+    p=vec3((r1-.5)*3.4,(fract(r2+uTime*.004*(.4+r3)*uMotion)-.5)*1.9,-.75+r3*1.25);
+    p.x+=sin(uTime*.11+f)*.03*uMotion;
+    glyph=floor(hash(f+floor(uTime*.4+r1*9.))*uGlyphs);
+    ink.rgb=mix(vec3(.18,.62,.62),vec3(.86,.62,.34),smoothstep(-.8,.8,p.x+(r2-.5)*.5));
+    if(uLook==1) ink.rgb=vec3(.8,.45,.2); if(uLook==2) ink.rgb=vec3(.45,.42,.45); if(uLook==3) ink.rgb=vec3(.3,.35,.9);
+    alpha=(.10+.30*r1*r1)*smoothstep(0.,2.,uIntro)*smoothstep(.95,.7,abs(p.y));
+    scale=.8+r2*1.1; spin=(r3-.5)+uTime*.05*(r1-.5)*uMotion;
+    size=vec2(.0075,.0125);
+  }
+  vec2 q=(corner-.5)*size*scale; float cs=cos(spin),sn=sin(spin);
+  p.xy+=vec2(q.x*cs-q.y*sn,q.x*sn+q.y*cs);
+  gl_Position=uView*vec4(p,1.);
+  vec2 a=vec2(mod(glyph,uAtlas.x),floor(glyph/uAtlas.x));
+  vUv=(a+vec2(corner.x,1.-corner.y))/uAtlas;
+  vInk=vec4(ink.rgb,alpha);
+}`;
+
+export const GLYPH_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uAtlasTex; in vec2 vUv; in vec4 vInk; in float vFill; out vec4 o;
+void main(){ float a=max(smoothstep(.12,.72,texture(uAtlasTex,vUv,-.6).r),vFill)*vInk.a; o=vec4(vInk.rgb*a,a); }`;
+
+export const BLUR_FS = `#version 300 es
+precision highp float; uniform sampler2D uTex; uniform vec2 uStep; in vec2 vUv; out vec4 o;
+void main(){ o=texture(uTex,vUv)*.227;
+  o+=(texture(uTex,vUv+uStep*1.385)+texture(uTex,vUv-uStep*1.385))*.316;
+  o+=(texture(uTex,vUv+uStep*3.231)+texture(uTex,vUv-uStep*3.231))*.0703; }`;
+
+export const FINISH_FS = `#version 300 es
+precision highp float; uniform sampler2D uTex,uGlow; uniform float uTime; uniform int uLook; uniform vec2 uLampScreen;
+in vec2 vUv; out vec4 o;
+${NOISE}
+void main(){
+  vec4 c=texture(uTex,vUv),g=texture(uGlow,vUv); vec2 d=vUv-.5; float vig=smoothstep(.95,.25,length(d));
+  vec3 bg; float grain=hash2(gl_FragCoord.xy+fract(uTime)*61.)-.5;
+  if(uLook==2){ bg=mix(vec3(.86,.82,.75),vec3(.945,.92,.87),vig); o=vec4(bg*(1.-c.a)+c.rgb+grain*.02,1); return; }
+  vec3 left=vec3(.018,.075,.085),right=vec3(.085,.055,.03);
+  if(uLook==1){ left=vec3(.03,.014,.008); right=left; } if(uLook==3){ left=vec3(.015,.018,.07); right=vec3(.05,.015,.06); }
+  bg=mix(left,right,smoothstep(.1,.9,vUv.x))*(.35+.65*vig);
+  float lamp=exp(-12.*dot(vUv-uLampScreen,vUv-uLampScreen)); bg+=lamp*(uLook==1?vec3(.09,.045,.015):vec3(.02,.018,.015));
+  vec3 x=bg*(1.-c.a)+c.rgb*1.1+g.rgb*.32;
+  float m=max(x.r,max(x.g,x.b)); x*=(1.-exp(-m*1.55))/max(m,.001);  // roll off brightness, keep the hue
+  o=vec4(x*mix(.72,1.,vig)+grain*.022,1);
+}`;

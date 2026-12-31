@@ -1,0 +1,58 @@
+@font-face { font-family: "JetBrains Mono"; src: url(../assets/fonts/jetbrains-mono-500.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url(../assets/fonts/jetbrains-mono-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+
+:root { --ground: #0a1214; --text: #f1e6d6; --quiet: #b3aa9c; --accent: #f0c48a; --edge: 28px; }
+body[data-look="candle"] { --ground: #0c0604; --text: #ffe3c0; --quiet: #bf9c78; --accent: #ffb866; }
+body[data-look="depth"]  { --ground: #080a18; --text: #ece8ff; --quiet: #a7a5cc; --accent: #ff7d92; }
+body[data-look="ink"]    { --ground: #efe9dc; --text: #211d2b; --quiet: #5d5663; --accent: #1f3fae; }
+
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { background: var(--ground); color: var(--text); font: 500 13px/1.4 "JetBrains Mono", ui-monospace, monospace; }
+#stage, #fallback { position: fixed; inset: 0; width: 100%; height: 100%; }
+#stage { touch-action: none; cursor: crosshair; }
+#fallback { object-fit: cover; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+#ui { position: fixed; inset: auto 0 0; padding: 0 var(--edge) max(22px, env(safe-area-inset-bottom)); display: grid; gap: 16px; pointer-events: none; }
+#ui::before { content: ""; position: absolute; inset: -40px 0 0; z-index: -1; pointer-events: none; background: linear-gradient(transparent, color-mix(in srgb, var(--ground) 82%, transparent) 60%); }
+#ui > * { pointer-events: auto; }
+#write { justify-self: start; width: min(460px, 100%); }
+#write label { display: block; color: var(--quiet); }
+#words { width: 100%; padding: 6px 0 8px; font: 700 22px/1.3 "JetBrains Mono", ui-monospace, monospace; color: var(--text); caret-color: var(--accent);
+  background: none; border: 0; border-bottom: 2px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 0; outline: 0; }
+#words:focus { border-color: var(--accent); }
+#words::placeholder { color: var(--text); opacity: .75; font-weight: 500; }
+
+#tools { display: flex; align-items: center; gap: 8px 28px; }
+#looks, #actions { display: flex; gap: 4px 18px; }
+#actions { margin-left: auto; }
+button { font: inherit; color: var(--quiet); background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 0 5px; cursor: pointer; white-space: nowrap; }
+button:hover { color: var(--text); }
+button[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+#words:focus-visible { outline: 0; }
+#detail { display: flex; align-items: center; gap: 10px; color: var(--quiet); }
+#detail input { width: 96px; accent-color: var(--accent); }
+
+#hint, #status { position: fixed; top: max(22px, env(safe-area-inset-top)); left: var(--edge); color: var(--quiet); pointer-events: none; transition: opacity .8s; }
+#status { left: auto; right: var(--edge); color: var(--text); opacity: 0; transition-duration: .25s; }
+#status.on { opacity: 1; }
+#hint.gone { opacity: 0; }
+/* step out of the way while the portrait is being looked at */
+#tools { transition: opacity .8s; }
+body.quiet #tools:not(:focus-within) { opacity: 0; }
+
+@media (max-width: 760px) {
+  :root { --edge: 18px; }
+  #ui { gap: 8px; }
+  #tools { flex-wrap: wrap; }
+  #words { font-size: 17px; }
+  #detail { display: none; }
+  #actions { margin-left: 0; }
+  #looks, #actions { width: 100%; justify-content: space-between; }
+  button { padding-block: 11px 8px; }
+  #hint { right: var(--edge); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

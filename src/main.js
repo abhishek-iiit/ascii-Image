@@ -1,0 +1,95 @@
+import { createPortrait, LOOKS } from './engine.js';
+
+const $ = s => document.querySelector(s);
+const canvas = $('#stage'), words = $('#words'), hint = $('#hint'), status = $('#status');
+
+if (matchMedia('(hover: none)').matches) hint.textContent = 'Touch to light. Drag to turn. Tap to scatter.';
+
+let hideStatus;
+function say(message) {
+  status.textContent = message; status.classList.add('on');
+  clearTimeout(hideStatus); hideStatus = setTimeout(() => status.classList.remove('on'), 2400);
+}
+
+try {
+  start(await createPortrait(canvas, { still: matchMedia('(prefers-reduced-motion: reduce)').matches }));
+} catch (error) {
+  console.error(error);
+  canvas.hidden = $('#ui').hidden = hint.hidden = true;
+  const picture = $('#fallback'); picture.src = 'assets/preview.jpg'; picture.hidden = false;
+}
+
+function start(portrait) {
+  // ---- words and look live in the link, never on a server ----
+  const params = new URLSearchParams(location.hash.slice(1));
+  const remember = () => {
+    const p = new URLSearchParams(), look = document.body.dataset.look;
+    if (words.value.trim()) p.set('say', words.value.trim());
+    if (look !== LOOKS[0]) p.set('look', look);
+    history.replaceState(null, '', p.size ? '#' + p : location.pathname + location.search);
+  };
+  const setLook = name => {
+    document.body.dataset.look = name; portrait.setLook(name);
+    document.querySelectorAll('#looks button').forEach(b => b.setAttribute('aria-pressed', b.dataset.look === name));
+  };
+  if (LOOKS.includes(params.get('look'))) setLook(params.get('look'));
+  if (params.get('say')) { words.value = params.get('say').slice(0, 200); portrait.setWords(words.value); }
+
+  let typing;
+  words.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { portrait.setWords(words.value); remember(); }, 140); });
+  $('#write').addEventListener('submit', e => { e.preventDefault(); words.blur(); });
+  // typing anywhere writes on the portrait
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape') { words.value = ''; words.dispatchEvent(new Event('input')); words.blur(); return; }
+    if (e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.closest?.('input')) words.focus();
+  });
+
+  // ---- light, turn, scatter, zoom ----
+  const fingers = new Map(); let travelled = 0, pinch = 0;
+  const at = e => [e.clientX / innerWidth, e.clientY / innerHeight];
+  const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot((a[0] - b[0]) * innerWidth, (a[1] - b[1]) * innerHeight); };
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, at(e)); travelled = 0; words.blur();
+    portrait.point(...at(e)); if (fingers.size === 2) pinch = gap();
+  });
+  addEventListener('pointermove', e => {
+    const now = at(e), before = fingers.get(e.pointerId); portrait.point(...now); wake();
+    if (!before) return;
+    fingers.set(e.pointerId, now);
+    if (fingers.size === 2) { const g = gap(); portrait.zoom(g / pinch); pinch = g; travelled = 1; return; }
+    travelled += Math.hypot(now[0] - before[0], now[1] - before[1]);
+    if (travelled > 0.012) portrait.drag(now[0] - before[0], now[1] - before[1]);
+  });
+  const lift = e => {
+    if (!fingers.delete(e.pointerId)) return;
+    if (e.type === 'pointerup' && travelled <= 0.012) portrait.touch(...at(e));
+    if (!fingers.size) portrait.release();
+    hint.classList.add('gone');
+  };
+  addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+  document.documentElement.addEventListener('pointerleave', () => portrait.leave());
+  canvas.addEventListener('wheel', e => { e.preventDefault(); portrait.zoom(Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
+
+  let resting;
+  function wake() {
+    document.body.classList.remove('quiet'); clearTimeout(resting);
+    if (matchMedia('(hover: hover)').matches) resting = setTimeout(() => document.body.classList.add('quiet'), 5000);
+  }
+  addEventListener('focusin', wake); wake();
+  setTimeout(() => hint.classList.add('gone'), 14000);
+
+  // ---- controls ----
+  $('#looks').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setLook(b.dataset.look); remember(); } });
+  $('#detail input').addEventListener('input', e => portrait.setDensity(+e.target.value));
+  $('#replay').addEventListener('click', () => portrait.replay());
+  const copy = async (value, done) => {
+    try { await navigator.clipboard.writeText(value); say(done); } catch { say('Your browser blocked copying'); }
+  };
+  $('#link').addEventListener('click', () => { remember(); copy(location.href, 'Link copied'); });
+  $('#text').addEventListener('click', () => copy(portrait.text(), 'Portrait copied as text. Paste it in a monospace font.'));
+  $('#image').addEventListener('click', async () => {
+    const url = URL.createObjectURL(await portrait.snapshot());
+    Object.assign(document.createElement('a'), { href: url, download: 'portrait.png' }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000); say('Image saved');
+  });
+}

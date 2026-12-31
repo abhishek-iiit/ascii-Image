@@ -1,0 +1,10 @@
+# original photos stay private: only the cropped cut-out in assets/ is published
+*.heif
+*.heic
+*.HEIC
+*.jpg
+*.jpeg
+!assets/preview.jpg
+.DS_Store
+.claude/
+.code-review-graph/

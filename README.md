@@ -1,0 +1,61 @@
+# A portrait you can type into
+
+A living 3D portrait made of tens of thousands of text characters. It breathes, blinks, watches
+your cursor, and rewrites itself in whatever you type.
+
+![The portrait](assets/preview.jpg)
+
+## Play with it
+
+| Do this | What happens |
+|---|---|
+| Move the cursor | You're holding a lamp. Light falls across the real shape of the face, and the eyes follow |
+| Type anything | The portrait is rewritten in your words, in any language |
+| Drag | Turn it in 3D |
+| Click | Characters scatter in a ring and settle |
+| Scroll or pinch | Move closer |
+| Colour, Candle, Ink, Depth | Four ways to see it |
+| Copy link | Shares the portrait with your words in it. They live in the link, not on a server |
+| Copy as text | The current frame as real, pasteable text |
+
+## Run it
+
+No build step and no dependencies. It needs a local server because browsers won't load modules from `file://`:
+
+```bash
+python3 -m http.server 8000    # then open http://localhost:8000
+```
+
+## Use your own photo
+
+With [uv](https://docs.astral.sh/uv/) installed:
+
+```bash
+uv run tools/prepare.py my-photo.heic
+```
+
+JPEG, PNG and HEIC work, and the background can be anything. The first run downloads three open models;
+after that everything happens on your computer. Then update the image descriptions in `index.html` and
+replace `assets/preview.jpg`.
+
+**Privacy:** the original photo and its metadata, including location, are never published. The cropped
+cut-out in `assets/colour.webp` is, and it is a recognisable photo. Only publish people who have agreed to it.
+
+## How it works
+
+1. **Prepare** (`tools/prepare.py`). BiRefNet cuts the person out, Depth Anything V2 estimates depth, and a
+   face parser finds the hair and eyes. The result is one colour image and one map.
+2. **Choose** (`CELL_FS` in `src/shaders.js`). Every frame, the GPU relights the photo using the depth map, moves the
+   eyes, and measures six regions of every cell. It picks the character whose *shape* fits best, so edges
+   get slashes and brackets, not just lighter or darker letters.
+3. **Place** (`GLYPH_VS`). Each character is its own object in 3D, which is what lets the portrait turn, scatter,
+   catch the wind and fly together at the start.
+4. **Finish** (`FINISH_FS`). Glow, vignette and grain.
+
+It lowers its resolution on slow machines, holds still if you prefer reduced motion, and shows a picture
+where WebGL2 isn't available.
+
+## Credits
+
+Inspired by [animated-ASCII-portrait](https://github.com/aiwithaarzoo/animated-ASCII-portrait); the code here is
+written from scratch. Set in [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License).
