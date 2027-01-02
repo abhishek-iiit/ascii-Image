@@ -25,7 +25,12 @@ export async function openGift(key) {
   };
   const [words, art] = await Promise.all([read('book.bin'), split('portrait.bin')]);
   const [photo, maps] = await Promise.all([createImageBitmap(art.photo), createImageBitmap(art.depth)]);
-  return { book: { ...JSON.parse(new TextDecoder().decode(words)), load: page => split(page.file) }, source: { photo, maps, meta: art.meta } };
+  const kept = new Map();                            // each photo is fetched once, and again only if it failed
+  const load = page => {
+    if (!kept.has(page.file)) { const job = split(page.file); job.catch(() => kept.delete(page.file)); kept.set(page.file, job); }
+    return kept.get(page.file);
+  };
+  return { book: { ...JSON.parse(new TextDecoder().decode(words)), load }, source: { photo, maps, meta: art.meta } };
 }
 
 /** "Open your gift": a phrase unlocks the key, on this device only. The button appears if there is a door. */
@@ -97,9 +102,9 @@ function book(portrait, pages, load) {
       if (busy) { queued = way; return; }               // a tap during a turn counts for the next one
       const to = at + way; if (to < 0) return;
       if (to >= total) { flip = null; $('#book').hidden = true; done(); return; }
-      busy = true; $('#words-on-page').classList.remove('on');
+      busy = true; const slow = setTimeout(() => { $('#next').textContent = 'Fetching the page…'; }, 500);
       try {
-        const page = await get(to); at = to;
+        const page = await get(to).finally(() => clearTimeout(slow)); at = to; $('#words-on-page').classList.remove('on');
         const turned = portrait.show(page, way); sound.turn();
         await wait(still ? 0 : 1150);
         $('#date').textContent = pages[to].date; $('#caption').textContent = pages[to].text; $('#count').textContent = `${to + 1} of ${total}`;
@@ -107,7 +112,7 @@ function book(portrait, pages, load) {
         $('#book').hidden = false; $('#words-on-page').classList.add('on');
         await turned; if (to + 1 < total) get(to + 1).catch(() => {});
       } catch (error) {
-        console.error(error); $('#caption').textContent = 'This page is stuck. Check your connection, then turn it again.'; $('#book').hidden = false; $('#words-on-page').classList.add('on');
+        console.error(error); $('#next').textContent = 'Try again'; $('#caption').textContent = 'This page is stuck. Check your connection, then turn it again.'; $('#book').hidden = false; $('#words-on-page').classList.add('on');
       }
       busy = false; if (queued) { const way = queued; queued = 0; go(way); }
     };
@@ -138,6 +143,8 @@ async function letter(portrait, { to, from, letter: text }) {
 /** The whole gift, start to finish. */
 export async function tell({ portrait, play, data, leave }) {
   portrait.hold(true);
+  // fetch the whole book in order while she is still at the envelope, so pages are ready when she turns them
+  (async () => { for (const page of data.pages || []) await data.load(page).catch(() => {}); })();
   await envelope(data.to);
   scene('story'); portrait.hold(false); sound.play('open'); sound.music(true);
   await wait(still ? 0 : 4600);
