@@ -9,8 +9,11 @@
 Reads   gift/words.toml, gift/photos/      never committed
 Writes  assets/gift/*.bin                  encrypted, safe to publish
 Prints  the link that opens it. The key is only in the link and in gift/key.txt.
+
+Optional: a secret phrase in gift/phrase.txt adds an "Open your gift" button to the page.
+assets/gift/door.bin then holds the key, locked with that phrase. The phrase itself is never stored or printed.
 """
-import base64, hashlib, io, json, os, struct, tomllib
+import base64, hashlib, io, json, os, struct, sys, tomllib, unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -75,12 +78,43 @@ def seal(name, data):
     iv = os.urandom(12); path.write_bytes(iv + box.encrypt(iv, data, name.encode()))
 
 
+ROUNDS = 1_000_000                                       # makes every guess slow; must match src/story.js
+
+
+def plain(text):
+    """Only letters and digits count, so capitals, punctuation and spacing can't lock her out."""
+    text = unicodedata.normalize("NFKC", text).lower()
+    return " ".join("".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in text).split())
+
+
+def door(words):
+    path, file = OUT / "door.bin", GIFT / "phrase.txt"
+    lines = [l for l in file.read_text().splitlines() if l.strip() and not l.lstrip().startswith("#")] if file.exists() else []
+    if not lines:
+        path.unlink(missing_ok=True); return False
+    phrase = plain(" ".join(lines))
+    easy = set(plain(words["to"] + " " + words["from"]).split())
+    strong = {w for w in phrase.split() if w not in easy and not w.isdigit()}
+    if len(strong) < 4 or sum(map(len, strong)) < 14:
+        sys.exit("The phrase in gift/phrase.txt is too easy to guess. Use at least four different words, not counting names and numbers.")
+    lock = lambda salt: AESGCM(hashlib.pbkdf2_hmac("sha256", phrase.encode(), salt, ROUNDS, 32))
+    if path.exists():
+        old = path.read_bytes()
+        try:
+            if lock(old[:16]).decrypt(old[16:28], old[28:], b"door") == KEY.encode(): return True
+        except Exception: pass
+    salt, iv = os.urandom(16), os.urandom(12)
+    path.write_bytes(salt + iv + lock(salt).encrypt(iv, KEY.encode(), b"door")); return True
+
+
 words = tomllib.loads((GIFT / "words.toml").read_text())
+has_door = door(words)
 names = []
 for i, p in enumerate(words["pages"]):
     names.append(f"{i:02}.bin"); seal(names[-1], page(p))
 words["pages"] = [dict(file=n, **{k: p.get(k, "") for k in ("date", "text", "weather")}, face=p["face"]) for n, p in zip(names, words["pages"])]
 seal("book.bin", json.dumps(words, ensure_ascii=False).encode())
 for old in OUT.glob("*.bin"):
-    if old.name not in names + ["book.bin"]: old.unlink()
+    if old.name not in names + ["book.bin", "door.bin"]: old.unlink()
 print(f"{len(names)} pages, {sum(f.stat().st_size for f in OUT.glob('*.bin')) / 1e6:.1f} MB, encrypted\n\nThe gift:    {SITE}#for={KEY}\nTry it here: http://localhost:8000/#for={KEY}")
+print("Button:      " + ("on, opens with the phrase in gift/phrase.txt" if has_door else "off, gift/phrase.txt is empty"))

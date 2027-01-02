@@ -1,7 +1,7 @@
 import { createPortrait, LOOKS } from './engine.js';
 import { sound } from './sound.js';
 import { createGame, NOTES } from './play.js';
-import { tell, openGift, readCard, setUpCards, swipe, developed } from './story.js';
+import { tell, openGift, readCard, setUpCards, setUpDoor, swipe, developed } from './story.js';
 
 const $ = s => document.querySelector(s);
 const canvas = $('#stage'), words = $('#words'), hint = $('#hint'), status = $('#status');
@@ -54,6 +54,7 @@ async function start(portrait) {
   const quietSound = () => { const on = sound.toggle(); for (const b of ['#sound', '#hush']) $(b).setAttribute('aria-pressed', on); };
   addEventListener('hashchange', () => location.reload());
   setUpCards(say, NOTES);
+  if (!card && !key) setUpDoor();
   if (card || key) {
     portrait.hold(true); document.body.dataset.scene = 'sealed';
     try {

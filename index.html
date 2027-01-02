@@ -68,7 +68,7 @@
   <div id="paper" tabindex="0"><p id="dear"></p><p id="body"><span id="seen"></span><span id="unseen"></span></p><p id="signed"></p></div>
   <div id="after"><button type="button" id="keep">Save as a picture</button><button type="button" id="again">Start again</button><button type="button" id="stay">Play with the portrait</button></div>
 </section>
-<dialog id="composer" aria-labelledby="composer-title">
+<dialog id="composer" class="sheet" aria-labelledby="composer-title">
   <form>
     <h2 id="composer-title">Write a card</h2>
     <p>They open an envelope, find your seven notes in the dark, then read your letter. All of it lives in the link, so anyone with the link can read it.</p>
@@ -76,6 +76,15 @@
     <label>Your letter <textarea name="letter" rows="6" maxlength="1500" required></textarea></label>
     <label>Seven notes, one on each line <textarea name="notes" rows="7" maxlength="800"></textarea></label>
     <div class="row"><button type="submit" class="solid">Copy gift link</button><button type="button" id="preview">Preview</button><button type="button" id="cancel">Cancel</button></div>
+  </form>
+</dialog>
+<button type="button" id="knock" hidden>Open your gift</button>
+<dialog id="door" class="sheet" aria-labelledby="door-title">
+  <form>
+    <h2 id="door-title">Open your gift</h2>
+    <label>The secret phrase <input name="phrase" required autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-describedby="door-note"></label>
+    <p id="door-note" role="status"></p>
+    <div class="row"><button type="submit" class="solid">Open</button><button type="button" id="door-cancel">Cancel</button></div>
   </form>
 </dialog>
 <button type="button" id="hush" aria-pressed="true">Sound</button>

@@ -109,12 +109,20 @@ body[data-scene="book"], body[data-scene="story"], body[data-scene="sealed"] { -
 #signed:empty { display: none; }
 #after { display: flex; flex-wrap: wrap; gap: 4px 22px; opacity: 0; visibility: hidden; transition: opacity 1s 1s; } #after.on { opacity: 1; visibility: visible; }
 
-#composer { margin: auto; width: min(560px, 94vw); max-height: 92vh; border: 0; border-radius: 6px; padding: 30px; background: #f6ecd9; color: #33232b; --text: #33232b; --quiet: #6d5650; --accent: #b8343f; --ground: #fff6e6; }
-#composer::backdrop { background: #000a; }
-#composer form { display: grid; gap: 16px; }
-#composer h2 { font: 400 34px/1.1 Kalam, cursive; }
-#composer label { display: grid; gap: 5px; color: var(--quiet); }
-#composer input, #composer textarea { width: 100%; font: 400 18px/1.45 Kalam, cursive; color: var(--text); background: #fffaf0; border: 1px solid #cdb994; border-radius: 4px; padding: 8px 11px; resize: vertical; }
+.sheet { margin: auto; width: min(560px, 94vw); max-height: 92vh; border: 0; border-radius: 6px; padding: 30px; background: #f6ecd9; color: #33232b; --text: #33232b; --quiet: #6d5650; --accent: #b8343f; --ground: #fff6e6; }
+.sheet::backdrop { background: #000a; }
+.sheet form { display: grid; gap: 16px; }
+.sheet h2 { font: 400 34px/1.1 Kalam, cursive; }
+.sheet label { display: grid; gap: 5px; color: var(--quiet); }
+.sheet input, .sheet textarea { width: 100%; font: 400 18px/1.45 Kalam, cursive; color: var(--text); background: #fffaf0; border: 1px solid #cdb994; border-radius: 4px; padding: 8px 11px; resize: vertical; }
+#door { width: min(440px, 94vw); }
+#door-note { min-height: 2.8em; }
+button:disabled { opacity: .6; cursor: default; }
+#knock { position: fixed; top: max(16px, env(safe-area-inset-top)); right: var(--edge); padding: 10px 15px; border: 0; border-radius: 6px; background: #b8343f; color: #fff6e6; font-weight: 700; transition: opacity .6s; }
+#knock:hover { background: #cc414b; }
+#knock:not([hidden]) ~ #status { top: 70px; }
+body.playing #knock, body[data-scene] #knock { opacity: 0; visibility: hidden; }
+
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .row { display: flex; align-items: center; gap: 22px; }
 
@@ -134,7 +142,7 @@ body.quiet #tools:not(:focus-within) { opacity: 0; }
   #letter { right: 14px; left: 14px; width: auto; top: auto; bottom: max(12px, env(safe-area-inset-bottom)); translate: none; gap: 6px; }
   #paper { max-height: 50vh; padding: 24px 22px; font-size: 19px; }
   #after { justify-content: space-between; gap: 0 12px; }
-  #composer { padding: 20px; }
+  .sheet { padding: 20px; }
   #invite { order: -1; }
   #invite button { flex: 1; }
   #tools { flex-wrap: wrap; }
@@ -143,6 +151,6 @@ body.quiet #tools:not(:focus-within) { opacity: 0; }
   #actions { margin-left: 0; }
   #looks, #actions { width: 100%; justify-content: space-between; }
   button { padding-block: 11px 8px; }
-  #hint { right: var(--edge); }
+  #hint { right: 170px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

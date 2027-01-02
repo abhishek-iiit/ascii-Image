@@ -36,6 +36,9 @@ never send to a server.
 2. Run `uv run tools/gift.py`.
 3. Commit `assets/gift/` and send the link.
 
+For an "Open your gift" button on the page itself, also put a secret phrase of at least four words in
+`gift/phrase.txt`. The encrypted files are public, so a phrase that is easy to guess is easy to open.
+
 The link is the lock and the key: anyone who has it can open the gift, and files already published can't be
 locked again. Keep `gift/key.txt` private.
 

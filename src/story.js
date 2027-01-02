@@ -27,6 +27,30 @@ export async function openGift(key) {
   return { ...book, load };
 }
 
+/** "Open your gift": a phrase unlocks the key, on this device only. The button appears if there is a door. */
+export async function setUpDoor() {
+  const res = await fetch('assets/gift/door.bin').catch(() => null); if (!res?.ok) return;
+  const data = await res.arrayBuffer(), box = $('#door'), form = box.querySelector('form'), input = form.elements.phrase, note = $('#door-note'), go = form.querySelector('.solid');
+  const plain = s => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  $('#knock').hidden = false;
+  $('#knock').addEventListener('click', () => { note.textContent = ''; box.showModal(); });
+  $('#door-cancel').addEventListener('click', () => box.close());
+  box.addEventListener('click', e => { if (e.target === box) box.close(); });
+  form.addEventListener('submit', async e => {
+    e.preventDefault(); if (go.disabled) return;
+    go.disabled = true; note.textContent = 'Opening…';
+    try {
+      const phrase = await crypto.subtle.importKey('raw', new TextEncoder().encode(plain(input.value)), 'PBKDF2', false, ['deriveKey']);
+      const lock = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: data.slice(0, 16), iterations: 1_000_000 }, phrase, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      const key = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(16, 28), additionalData: new TextEncoder().encode('door') }, lock, data.slice(28));
+      location.hash = `for=${new TextDecoder().decode(key)}`;                 // the page reloads into the gift
+    } catch {
+      note.textContent = 'That isn’t it. Check the spelling and try again. Capitals and punctuation don’t matter.'; input.select();
+    }
+    go.disabled = false;
+  });
+}
+
 const trim = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
 export const cardLink = c => `${location.origin}${location.pathname}#card=${toText(new TextEncoder().encode(JSON.stringify(c)))}`;
 export function readCard(raw) {
