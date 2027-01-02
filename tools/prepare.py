@@ -6,7 +6,7 @@
 
     uv run tools/prepare.py photo.heif
 
-Writes to assets/:
+Writes to gift/portrait/, then run tools/gift.py to encrypt it for the page:
   colour.webp   the person, background removed, cropped
   maps.png      R = cut-out, G = depth (near = bright), B = hair
   meta.json     crop size, face box, eye positions
@@ -24,8 +24,8 @@ from PIL import Image, ImageOps
 from scipy import ndimage as nd
 
 pillow_heif.register_heif_opener()
-OUT = Path(__file__).resolve().parent.parent / "assets"
-OUT.mkdir(exist_ok=True)
+OUT = Path(__file__).resolve().parent.parent / "gift/portrait"      # private; tools/gift.py encrypts it
+OUT.mkdir(parents=True, exist_ok=True)
 MEAN, STD = np.array([.485, .456, .406]), np.array([.229, .224, .225])
 
 

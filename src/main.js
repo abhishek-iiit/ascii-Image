@@ -12,16 +12,30 @@ function say(message) {
   clearTimeout(hideStatus); hideStatus = setTimeout(() => status.classList.remove('on'), 2400);
 }
 
+// Her portrait is encrypted. Without the key from the link or the phrase, there is nothing of her on this page.
+const key = new URLSearchParams(location.hash.slice(1)).get('for');
+addEventListener('hashchange', () => location.reload());
+let gift = null;
+if (key) gift = await openGift(key).catch(error => { console.error(error); say('This gift link is incomplete. Use the whole link, or the secret phrase.'); return null; });
+if (!gift) { document.body.dataset.scene = 'locked'; setUpDoor(); }
+else canvas.setAttribute('aria-label', 'Her portrait: smiling, long dark hair, a blue top, head resting on one hand, drawn entirely in text characters');
+
 try {
-  start(await createPortrait(canvas, { still: matchMedia('(prefers-reduced-motion: reduce)').matches }));
+  start(await createPortrait(canvas, { still: matchMedia('(prefers-reduced-motion: reduce)').matches, source: gift?.source }));
 } catch (error) {
   console.error(error);
-  canvas.hidden = $('#ui').hidden = hint.hidden = true;
-  const picture = $('#fallback'); picture.src = 'assets/preview.jpg'; picture.hidden = false;
+  canvas.hidden = hint.hidden = true; if (gift) $('#ui').hidden = true;
+  const picture = $('#fallback'); picture.src = 'assets/heart.jpg'; picture.hidden = false;
 }
 
 async function start(portrait) {
   window.portrait = portrait;                       // for the curious, in the console
+  if (!gift) {                                       // locked: a heart gathers out of the dark, and waits
+    portrait.hold(true); portrait.setDensity(0.72); setTimeout(() => portrait.heart(true), 900);
+    addEventListener('pointermove', e => portrait.point(e.clientX / innerWidth, e.clientY / innerHeight));
+    return;
+  }
+
   // ---- words and look live in the link, never on a server ----
   const params = new URLSearchParams(location.hash.slice(1));
   const remember = () => {
@@ -50,21 +64,12 @@ async function start(portrait) {
   });
 
   // ---- a gift or a card in the link ----
-  const card = params.get('card'), key = params.get('for');
+  const card = params.get('card');
   const quietSound = () => { const on = sound.toggle(); for (const b of ['#sound', '#hush']) $(b).setAttribute('aria-pressed', on); };
-  addEventListener('hashchange', () => location.reload());
   setUpCards(say, NOTES);
-  if (!card && !key) setUpDoor();
-  if (card || key) {
-    portrait.hold(true); document.body.dataset.scene = 'sealed';
-    try {
-      const data = key ? await openGift(key) : readCard(card);
-      tell({ portrait, play, data, leave: name => { words.value = name; sound.music(false); wake(); } });
-    } catch (error) {
-      console.error(error); delete document.body.dataset.scene; portrait.hold(false);
-      say('This gift link is incomplete. Ask for the whole link and try again.');
-    }
-  }
+  let data = gift.book;
+  if (card) try { data = readCard(card); } catch (error) { console.error(error); }
+  tell({ portrait, play, data, leave: name => { words.value = name; sound.music(false); wake(); } });
 
   let typing;
   words.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { portrait.setWords(words.value); remember(); }, 140); });
@@ -137,7 +142,7 @@ async function start(portrait) {
   const copy = async (value, done) => {
     try { await navigator.clipboard.writeText(value); say(done); } catch { say('Your browser blocked copying'); }
   };
-  $('#link').addEventListener('click', () => { remember(); copy(location.href, 'Link copied'); });
+  $('#link').addEventListener('click', () => { remember(); copy(location.origin + location.pathname, 'Link copied. They need the secret phrase to open it.'); });
   $('#text').addEventListener('click', () => copy(portrait.text(), 'Portrait copied as text. Paste it in a monospace font.'));
   $('#image').addEventListener('click', async () => {
     const url = URL.createObjectURL(await portrait.snapshot());

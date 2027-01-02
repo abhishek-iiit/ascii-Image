@@ -3,21 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>A portrait you can type into</title>
-<meta name="description" content="A living 3D portrait made of characters. Light it with your cursor, turn it, or rewrite it in your own words.">
+<title>Open your gift</title>
+<meta name="description" content="Something made for one person. It opens with a secret phrase.">
 <meta name="theme-color" content="#0a1214">
-<meta property="og:title" content="A portrait you can type into">
-<meta property="og:description" content="Light it, turn it, or rewrite it in your own words.">
-<meta property="og:image" content="https://abhishek-iiit.github.io/ascii-Image/assets/preview.jpg">
+<meta property="og:title" content="Open your gift">
+<meta property="og:description" content="It opens with a secret phrase.">
+<meta property="og:image" content="https://abhishek-iiit.github.io/ascii-Image/assets/heart.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230a1214'/><text x='16' y='24' text-anchor='middle' font-family='monospace' font-weight='700' font-size='24' fill='%23f0c48a'>@</text></svg>">
 <link rel="preload" href="assets/fonts/jetbrains-mono-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="src/style.css">
 <script type="module" src="src/main.js"></script>
 </head>
-<body data-look="colour">
-<canvas id="stage" role="img" aria-label="A smiling person with long dark hair and a blue top, resting their head on one hand, drawn entirely in text characters"></canvas>
-<img id="fallback" src="" alt="A smiling person with long dark hair, resting their head on one hand, drawn in text characters" hidden>
+<body data-look="colour" data-scene="loading">
+<canvas id="stage" role="img" aria-label="A beating heart made of text characters"></canvas>
+<img id="fallback" src="" alt="A heart made of text characters" hidden>
 
 <main id="ui">
   <h1 class="sr">A portrait you can type into</h1>
@@ -71,13 +71,14 @@
 <dialog id="composer" class="sheet" aria-labelledby="composer-title">
   <form>
     <h2 id="composer-title">Write a card</h2>
-    <p>They open an envelope, find your seven notes in the dark, then read your letter. All of it lives in the link, so anyone with the link can read it.</p>
+    <p>They open an envelope, find your seven notes in the dark, then read your letter. They need your secret phrase to open it, and anyone with the link can decode your letter.</p>
     <div class="pair"><label>To <input name="to" maxlength="40" autocomplete="off"></label><label>From <input name="from" maxlength="40" autocomplete="off"></label></div>
     <label>Your letter <textarea name="letter" rows="6" maxlength="1500" required></textarea></label>
     <label>Seven notes, one on each line <textarea name="notes" rows="7" maxlength="800"></textarea></label>
     <div class="row"><button type="submit" class="solid">Copy gift link</button><button type="button" id="preview">Preview</button><button type="button" id="cancel">Cancel</button></div>
   </form>
 </dialog>
+<p id="waiting">Something is waiting for you.</p>
 <button type="button" id="knock" hidden>Open your gift</button>
 <dialog id="door" class="sheet" aria-labelledby="door-title">
   <form>

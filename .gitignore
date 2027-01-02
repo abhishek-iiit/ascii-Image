@@ -1,4 +1,4 @@
-# original photos stay private: only the cropped cut-out in assets/ is published
+# original photos stay private: only encrypted files in assets/gift/ are published
 *.heif
 *.heic
 *.HEIC
@@ -7,7 +7,7 @@
 *.JPG
 *.JPEG
 *.HEIF
-!assets/preview.jpg
+!assets/heart.jpg
 .DS_Store
 .claude/
 .code-review-graph/

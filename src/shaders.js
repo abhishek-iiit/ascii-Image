@@ -203,7 +203,7 @@ void main(){
       float glow=.10+.62*d1*d1+.14*beat+(r1-.5)*.22;
       vec3 red=mix(vec3(.30,.0,.09),vec3(1.,.24,.36),clamp(glow*1.5,0.,1.))+vec3(.5,.5,.45)*pow(d1,14.);
       ink.rgb=mix(ink.rgb,uLook==2?red*.8:red,g); alpha=mix(alpha,1.,g); vFill*=1.-g;
-      scale*=mix(1.,1.7,g); spin+=lift*(r2-.5)*5.+g*(r1-.5)*.7;
+      scale=mix(scale,1.7,g); spin+=lift*(r2-.5)*5.+g*(r1-.5)*.7;
     }
     if(uPage>.5){
       // the real photo spreads out from her face, and always shows under the lamp

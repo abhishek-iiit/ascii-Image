@@ -1,11 +1,14 @@
-# A portrait you can type into
+# A gift that opens with a phrase
 
 A living 3D portrait made of tens of thousands of text characters. It breathes, blinks, watches
 your cursor, and rewrites itself in whatever you type.
 
-![The portrait](assets/preview.jpg)
+![A heart made of characters](assets/heart.jpg)
 
-## Play with it
+The public page shows only a beating heart. The portrait, the photos and the letter are encrypted, and open with a
+secret phrase or a private link.
+
+## Play with it, once it is open
 
 | Do this | What happens |
 |---|---|
@@ -15,7 +18,6 @@ your cursor, and rewrites itself in whatever you type.
 | Click | Characters scatter in a ring and settle. The face has its own reactions |
 | Scroll or pinch | Move closer |
 | Colour, Candle, Ink, Depth, Rose | Five ways to see it |
-| Copy link | Shares the portrait with your words in it. They live in the link, not on a server |
 | Copy as text | The current frame as real, pasteable text |
 
 ## Games and gifts
@@ -59,11 +61,10 @@ uv run tools/prepare.py my-photo.heic
 ```
 
 JPEG, PNG and HEIC work, and the background can be anything. The first run downloads three open models;
-after that everything happens on your computer. Then update the image descriptions in `index.html` and
-replace `assets/preview.jpg`.
+after that everything happens on your computer. Then run `uv run tools/gift.py`, which
+encrypts the result into `assets/gift/` (see below), and update the image description in `src/main.js`.
 
-**Privacy:** the original photo and its metadata, including location, are never published. The cropped
-cut-out in `assets/colour.webp` is, and it is a recognisable photo. Only publish people who have agreed to it.
+**Privacy:** the original photo, its metadata and the cut-out stay in `gift/`, which is never committed.
 
 ## How it works
 

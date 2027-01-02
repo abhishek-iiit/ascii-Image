@@ -11,16 +11,21 @@ export const LOOKS = ['colour', 'candle', 'ink', 'depth', 'rose'];
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = (from, to, rate, dt) => from + (to - from) * (1 - Math.exp(-rate * dt));
-const loadImage = async src => { const i = new Image(); i.src = src; await i.decode(); return i; };
 
-export async function createPortrait(canvas, { still = false } = {}) {
+/** Without the key there is no portrait here at all: just warm colours for the characters to carry. */
+function placeholder() {
+  const paint = (stops) => {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 96; const g = c.getContext('2d'), f = g.createLinearGradient(0, 0, 128, 96);
+    stops.forEach((s, i) => f.addColorStop(i / (stops.length - 1), s)); g.fillStyle = f; g.fillRect(0, 0, 128, 96); return c;
+  };
+  return { photo: paint(['#3f9aa0', '#e0526a', '#f0c48a']), maps: paint(['#ff8000', '#ff8000']), meta: { aspect: 4 / 3, eyes: [], face: { x: 0.5, y: 0.5, w: 0.1, h: 0.1 } } };
+}
+
+export async function createPortrait(canvas, { still = false, source = null } = {}) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL2 is not available');
-  const [photo0, maps0, meta0] = await Promise.all([
-    loadImage('assets/colour.webp'), loadImage('assets/maps.png'),
-    fetch('assets/meta.json').then(r => r.json()),
-    document.fonts.load('700 40px "JetBrains Mono"'),
-  ]);
+  const { photo: photo0, maps: maps0, meta: meta0 } = source || placeholder();
+  await document.fonts.load('700 40px "JetBrains Mono"');
 
   // ---- GL helpers ----
   const program = (vs, fs) => {
@@ -264,10 +269,10 @@ export async function createPortrait(canvas, { still = false } = {}) {
     }
     cam.yaw = ease(cam.yaw, (px - 0.5) * 0.34 * move, 2.5, dt); cam.pitch = ease(cam.pitch, (py - 0.45) * 0.2 * move, 2.5, dt);
     if (!dragging) { cam.dragYaw = ease(cam.dragYaw, 0, 1.4, dt); cam.dragPitch = ease(cam.dragPitch, 0, 1.4, dt); }
-    const opening = intro < 5 ? 1 + 0.7 * Math.pow(1 - clamp(intro / 5, 0, 1), 3) : 1;
+    const opening = intro < 5 && home.spots ? 1 + 0.7 * Math.pow(1 - clamp(intro / 5, 0, 1), 3) : 1;
     cam.zoom = ease(cam.zoom, cam.zoomTo * opening, intro < 0.1 ? 1e3 : 5, dt);
     const step = still ? 1e3 : 1;
-    fx.heart = still ? 0 : clamp(fx.heart + Math.sign(fx.heartTo - fx.heart) * dt * 0.75, Math.min(fx.heart, fx.heartTo), Math.max(fx.heart, fx.heartTo));
+    fx.heart = still ? (home.spots ? 0 : fx.heartTo) : clamp(fx.heart + Math.sign(fx.heartTo - fx.heart) * dt * 0.75, Math.min(fx.heart, fx.heartTo), Math.max(fx.heart, fx.heartTo));
     fx.blush = ease(fx.blush, fx.blushTo, (fx.blushTo ? 5 : 0.8) * step, dt); if (fx.blush > 0.97) fx.blushTo = 0;
     fx.dark = ease(fx.dark, fx.darkTo, 1.8 * step, dt);
     for (const s of sparks) {

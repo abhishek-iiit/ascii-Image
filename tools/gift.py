@@ -6,7 +6,7 @@
 
     uv run tools/gift.py            words only when the photos haven't changed (seconds)
 
-Reads   gift/words.toml, gift/photos/      never committed
+Reads   gift/words.toml, gift/photos/, gift/portrait/      never committed
 Writes  assets/gift/*.bin                  encrypted, safe to publish
 Prints  the link that opens it. The key is only in the link and in gift/key.txt.
 
@@ -113,8 +113,12 @@ names = []
 for i, p in enumerate(words["pages"]):
     names.append(f"{i:02}.bin"); seal(names[-1], page(p))
 words["pages"] = [dict(file=n, **{k: p.get(k, "") for k in ("date", "text", "weather")}, face=p["face"]) for n, p in zip(names, words["pages"])]
+art = GIFT / "portrait"
+photo, maps = (art / "colour.webp").read_bytes(), (art / "maps.png").read_bytes()
+head = json.dumps(dict(split=len(photo), meta=json.loads((art / "meta.json").read_text()))).encode()
+seal("portrait.bin", struct.pack("<I", len(head)) + head + photo + maps)
 seal("book.bin", json.dumps(words, ensure_ascii=False).encode())
 for old in OUT.glob("*.bin"):
-    if old.name not in names + ["book.bin", "door.bin"]: old.unlink()
+    if old.name not in names + ["book.bin", "door.bin", "portrait.bin"]: old.unlink()
 print(f"{len(names)} pages, {sum(f.stat().st_size for f in OUT.glob('*.bin')) / 1e6:.1f} MB, encrypted\n\nThe gift:    {SITE}#for={KEY}\nTry it here: http://localhost:8000/#for={KEY}")
 print("Button:      " + ("on, opens with the phrase in gift/phrase.txt" if has_door else "off, gift/phrase.txt is empty"))

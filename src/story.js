@@ -18,13 +18,14 @@ export async function openGift(key) {
     const data = await res.arrayBuffer();
     return crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12), additionalData: new TextEncoder().encode(name) }, k, data.slice(12));
   };
-  const book = JSON.parse(new TextDecoder().decode(await read('book.bin')));
-  const load = async page => {
-    const raw = await read(page.file), n = new DataView(raw).getUint32(0, true);
+  const split = async name => {
+    const raw = await read(name), n = new DataView(raw).getUint32(0, true);
     const head = JSON.parse(new TextDecoder().decode(raw.slice(4, 4 + n))), at = 4 + n + head.split;
     return { ...head, photo: new Blob([raw.slice(4 + n, at)], { type: 'image/webp' }), depth: new Blob([raw.slice(at)], { type: 'image/png' }) };
   };
-  return { ...book, load };
+  const [words, art] = await Promise.all([read('book.bin'), split('portrait.bin')]);
+  const [photo, maps] = await Promise.all([createImageBitmap(art.photo), createImageBitmap(art.depth)]);
+  return { book: { ...JSON.parse(new TextDecoder().decode(words)), load: page => split(page.file) }, source: { photo, maps, meta: art.meta } };
 }
 
 /** "Open your gift": a phrase unlocks the key, on this device only. The button appears if there is a door. */
@@ -43,7 +44,7 @@ export async function setUpDoor() {
       const phrase = await crypto.subtle.importKey('raw', new TextEncoder().encode(plain(input.value)), 'PBKDF2', false, ['deriveKey']);
       const lock = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: data.slice(0, 16), iterations: 1_000_000 }, phrase, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
       const key = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(16, 28), additionalData: new TextEncoder().encode('door') }, lock, data.slice(28));
-      location.hash = `for=${new TextDecoder().decode(key)}`;                 // the page reloads into the gift
+      const p = new URLSearchParams(location.hash.slice(1)); p.set('for', new TextDecoder().decode(key)); location.hash = p;                 // the page reloads into the gift
     } catch {
       note.textContent = 'That isn’t it. Check the spelling and try again. Capitals and punctuation don’t matter.'; input.select();
     }
@@ -186,12 +187,12 @@ export function setUpCards(say, defaults) {
   $('#compose').addEventListener('click', () => box.showModal());
   $('#cancel').addEventListener('click', () => box.close());
   box.addEventListener('click', e => { if (e.target === box) box.close(); });
-  $('#preview').addEventListener('click', () => { if (form.reportValidity()) window.open(cardLink(card()), '_blank'); });
+  $('#preview').addEventListener('click', () => { if (form.reportValidity()) window.open(`${cardLink(card())}&for=${new URLSearchParams(location.hash.slice(1)).get('for')}`, '_blank'); });
   form.addEventListener('submit', async e => {
     e.preventDefault(); const url = cardLink(card());
     try {
       if (navigator.share && matchMedia('(hover: none)').matches) await navigator.share({ title: 'Something for you', url });
-      else { await navigator.clipboard.writeText(url); say('Gift link copied. Send it to them.'); box.close(); }
+      else { await navigator.clipboard.writeText(url); say('Card link copied. They also need the secret phrase.'); box.close(); }
     } catch (error) { if (error.name !== 'AbortError') say('Your browser blocked copying. Use Preview and copy the address.'); }
   });
 }
