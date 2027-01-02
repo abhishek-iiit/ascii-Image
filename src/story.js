@@ -84,7 +84,7 @@ export const swipe = way => flip?.(way);
 export const developed = () => { $('#tip').classList.add('gone'); };
 
 function book(portrait, pages, load) {
-  const ready = new Map(), total = pages.length; let at = -1, busy = false;
+  const ready = new Map(), total = pages.length; let at = -1, busy = false, queued = 0;
   const get = i => {
     if (!ready.has(i)) {
       const job = load(pages[i]).then(d => portrait.addPage(d.photo, d.depth, { aspect: d.aspect, tint: d.tint, face: pages[i].face, weather: pages[i].weather }));
@@ -94,7 +94,8 @@ function book(portrait, pages, load) {
   };
   return new Promise(done => {
     const go = async way => {
-      const to = at + way; if (busy || to < 0) return;
+      if (busy) { queued = way; return; }               // a tap during a turn counts for the next one
+      const to = at + way; if (to < 0) return;
       if (to >= total) { flip = null; $('#book').hidden = true; done(); return; }
       busy = true; $('#words-on-page').classList.remove('on');
       try {
@@ -108,7 +109,7 @@ function book(portrait, pages, load) {
       } catch (error) {
         console.error(error); $('#caption').textContent = 'This page is stuck. Check your connection, then turn it again.'; $('#book').hidden = false; $('#words-on-page').classList.add('on');
       }
-      busy = false;
+      busy = false; if (queued) { const way = queued; queued = 0; go(way); }
     };
     flip = go; $('#next').onclick = () => go(1); $('#back').onclick = () => go(-1);
     scene('book'); $('#tip').classList.remove('gone'); get(0).catch(() => {}); go(1).then(() => $('#next').focus({ preventScroll: true }));
